@@ -99,7 +99,10 @@ fixture in tests/mcp.ts, use these tools in order with the SDK client:
 2. evaluate_xpath with {"url":"https://example.org/","scope":"li","selector":"//a/@href"}
    returns absolute links ending in /hoge and /fuga. Without scope each
    match contributes a value. With scope each isolated element contributes
-   the first match or an empty string. Both tools return final url, total
+   the first match or an empty string. Even when no scopes match or the
+   offset reaches or exceeds the scope count, invalid CSS or XPath returns
+   a 422 tool error and valid selectors yield an empty array.
+   Both tools return final url, total
    matches (scopes if specified), values and truncated. Offset starts at
    zero, up to 99. Only the first 100 nodes are accessible and each string
    is capped at 1024 UTF-16 units.

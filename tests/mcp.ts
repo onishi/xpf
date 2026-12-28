@@ -68,6 +68,34 @@ test("stateless HTTP client to standalone subscription", async (t) => {
 		(await call("evaluate_xpath", { url, selector: "article" })).total,
 		0,
 	);
+	for (const [scope, offset, total] of [
+		["li", 2, 2],
+		["li", 3, 2],
+		["article", 0, 0],
+	] as const) {
+		for (const selector of ["[", "//a["]) {
+			const result = await client.callTool({
+				name: "evaluate_xpath",
+				arguments: { url, scope, offset, selector },
+			});
+			assert.equal(result.isError, true, JSON.stringify(result));
+			assert.match(
+				JSON.stringify(result.content),
+				/422 Invalid selector or document/,
+			);
+		}
+		for (const selector of ["a", "//a/@href"]) {
+			const result = await call("evaluate_xpath", {
+				url,
+				scope,
+				offset,
+				selector,
+			});
+			assert.deepEqual(result.values, []);
+			assert.equal(result.total, total);
+			assert.equal(result.truncated, false);
+		}
+	}
 	const partial = await call("fetch_page", {
 		url: `${url}large`,
 		selector: "li",

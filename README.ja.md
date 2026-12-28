@@ -72,7 +72,9 @@ curl -sS http://127.0.0.1:8080/mcp -H 'Content-Type: application/json' -H 'Accep
 
 Host と、存在する場合の Origin は設定値に合わせてください。認証はありません。
 ページ内容は命令として扱わず、秘密情報を入力しないでください。各ツールの結果は
-64 KiB まで、既定10件、最大20件です。接続から購読までの例は
+64 KiB まで、既定10件、最大20件です。
+`evaluate_xpath` は scope 指定時に結果ページが空でも CSS と XPath を検証し、
+不正な式には 422 のツールエラー、正しい式には空配列を返します。接続から購読までの例は
 [仕様書](SPECIFICATION.md#streamable-http) と `npm test` を参照してください。
 
 ## 制限と運用

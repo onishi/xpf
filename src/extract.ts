@@ -65,7 +65,7 @@ function inspect({
 }: Inspection): Matches {
 	const { d, base } = parsePage(page);
 	const nodes = select(d, scope ?? selector);
-	if (scope && !nodes.length) select(d, selector);
+	if (scope && offset >= nodes.length) select(d, selector);
 	let truncated = nodes.length > offset + limit;
 	const values = nodes.slice(offset, offset + limit).map((node) => {
 		if (scope) node = select(isolate(d, node), selector)[0] ?? null;
