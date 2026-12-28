@@ -1,6 +1,6 @@
 # XPathFeed
 
-[English](README.md) · [移行調査](docs.md)
+[English](README.md) · [移行調査](docs.md) · [仕様と設計（英語）](SPECIFICATION.md) · [開発方針（英語）](CONTRIBUTING.md)
 
 公開された静的 HTML から XPath または CSS で RSS 2.0 を作ります。
 設定は URL に保存され、登録、DB、AI キー、別の取得サーバーは不要です。

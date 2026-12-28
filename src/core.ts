@@ -62,9 +62,17 @@ function xmlEscape(s: string) {
 		.replaceAll("'", "&apos;");
 }
 export function rss(f: Feed) {
+	const counts = new Map<string, number>();
+	for (const { link } of f.items) counts.set(link, (counts.get(link) ?? 0) + 1);
 	const items = f.items.map((i) => {
 		const guid = createHash("sha256")
-			.update(i.link || JSON.stringify([f.url, i.title, i.description]))
+			.update(
+				!i.link
+					? JSON.stringify([f.url, i.title, i.description])
+					: counts.get(i.link) === 1
+						? i.link
+						: JSON.stringify([i.link, i.title, i.description, i.image]),
+			)
 			.digest("hex");
 		const description =
 			(i.image ? `<img src="${xmlEscape(i.image)}" alt=""><br>` : "") +

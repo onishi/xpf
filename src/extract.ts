@@ -7,6 +7,14 @@ function select(d: Document, rule: string) {
 	const r = d.evaluate(rule, d, null, 7, null);
 	return Array.from({ length: r.snapshotLength }, (_, i) => r.snapshotItem(i));
 }
+function fieldText(node: Node | null | undefined) {
+	if (node?.nodeType !== 1) return node?.textContent ?? "";
+	const element = node as Element;
+	if (element.matches("script, style")) return "";
+	const copy = element.cloneNode(true) as Element;
+	for (const hidden of copy.querySelectorAll("script, style")) hidden.remove();
+	return copy.textContent ?? "";
+}
 function absolute(raw: string, base: string) {
 	if (!raw.trim()) return "";
 	try {
@@ -41,7 +49,7 @@ export function extract({ page, rules, list }: Job): Feed {
 		t.replaceChildren(t.importNode(node, true));
 		function field(rule: string) {
 			const n = select(t, rule)[0];
-			const value = n?.textContent?.trim() ?? "";
+			const value = fieldText(n).trim();
 			return n?.nodeType === 2 &&
 				["href", "src", "action", "cite", "poster"].includes(n.nodeName)
 				? absolute(value, base)

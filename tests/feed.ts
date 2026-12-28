@@ -170,3 +170,39 @@ test("pinned transport, conditional request, redirect, timeout and bounds", asyn
 	await assert.rejects(get("/hang"), /abort/i);
 	await assert.rejects(get("/large"), /large/);
 });
+test("shared links have distinct, repeatable RSS identities", async () => {
+	const bytes = Buffer.from(
+		'<ul><li><a href="/news">A</a><li><a href="/news">B</a></ul>',
+	);
+	async function read() {
+		const response = await app(async () => ({ ...page, bytes })).request(
+			`/feed${query}`,
+		);
+		const feed = await new Parser().parseString(await response.text());
+		return feed.items.map((item) => item.guid);
+	}
+	const ids = await read();
+	assert.equal(ids.length, 2);
+	assert.ok(ids.every(Boolean));
+	assert.notEqual(ids[0], ids[1]);
+	assert.deepEqual(await read(), ids);
+});
+
+test("preview and RSS omit script and style text while preserving attributes", async () => {
+	const bytes = Buffer.from(
+		'<ul><li>before<a href="/news">A<script src="/data">data()</script>B</a><style>li{}</style>after</li></ul>',
+	);
+	const api = app(async () => ({ ...page, bytes }));
+	const preview = await api.request(`/api/preview${query}`);
+	const [item] = (await preview.json()).items;
+	assert.equal(item.title, "AB");
+	assert.equal(item.description, "beforeABafter");
+	assert.equal(item.link, page.url);
+	const response = await api.request(`/feed${query}`);
+	const feed = await new Parser().parseString(await response.text());
+	assert.equal(feed.items[0].content, "beforeABafter");
+	const attr = await api.request(
+		`/api/preview${query}&xpath_item_image=//script/@src`,
+	);
+	assert.equal((await attr.json()).items[0].image, "https://example.org/data");
+});

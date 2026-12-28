@@ -1,6 +1,6 @@
 # XPathFeed
 
-[日本語](README.ja.md) · [Migration notes](docs.md)
+[日本語](README.ja.md) · [Migration notes](docs.md) · [Specification and design](SPECIFICATION.md) · [Contributing](CONTRIBUTING.md)
 
 Make RSS 2.0 feeds from public static HTML with XPath or CSS. Rules live in
 the URL. No accounts, database, AI keys or separate fetch service.
