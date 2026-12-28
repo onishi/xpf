@@ -1,1 +1,77 @@
-# xpf
+# XPathFeed
+
+[日本語](README.ja.md) · [Migration notes](docs.md)
+
+Make RSS 2.0 feeds from public static HTML with XPath or CSS. Rules live in
+the URL. No accounts, database, AI keys or separate fetch service.
+
+## Run locally
+
+Build your own image. No published image is required.
+
+```sh
+docker build -t xpf .
+docker run --rm -p 127.0.0.1:8080:8080 xpf
+```
+
+Or use Node 24 LTS from the project root.
+
+```sh
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm start
+```
+
+Open http://localhost:8080/ and enter a page and a repeating element like
+`article` or `//ul/li`. Preview, check the titles and links, then copy the
+URL into a reader that can reach this host. To edit, replace /feed with /
+and keep the query. Example for a page with articles containing h2 headings
+
+```
+/feed?url=https%3A%2F%2Fexample.org%2Fnews&xpath_list=article&xpath_item_title=h2
+```
+
+GET /api/preview accepts the same query and returns JSON. GET /health returns ok.
+Use URL encoding. Keep old /feed queries and change the host to your instance.
+Required fields are url (defaults to HTTP for bare hosts) and xpath_list.
+Missing or empty field selectors use these defaults.
+
+| Parameter | Default |
+|---|---|
+| xpath_item_title | //a |
+| xpath_item_link | //a/@href |
+| xpath_item_image | //img/@src |
+| xpath_item_description | //* |
+
+A leading slash or id( selects XPath, otherwise use CSS. Each field takes
+the first match in a separate copy of the item. Use XPath for attributes.
+Relative URLs use the final page and HTML base. Missing values become empty.
+Rows lacking both title and description are omitted. No dates are invented.
+Images appear in escaped descriptions without incomplete enclosures. Channel
+links point to the source. search_word is ignored. Invalid rules give 422,
+zero matches give an empty feed and upstream failures give 502 or 504.
+
+## Limits and deployment
+
+Use a trusted private network. Node listens on all interfaces (PORT 8080).
+Restrict inbound access. Before public use add authentication, rate limits,
+outbound firewall rules, resource limits and query log redaction. Never put
+secrets in URLs. Respect robots.txt, site terms and request budgets.
+No built-in authentication or per-client quotas. Avoid proxy agents that
+override direct DNS pinning. External images may contact third parties.
+
+Only public HTTP(S) on default ports, no credentials. DNS answers are checked
+at each hop and pinned. Four redirects, 10 seconds total, 1 MiB uncompressed
+HTML, four concurrent jobs, 512 characters per selector, first 100 elements,
+4 seconds and 128 MiB V8 old space per extraction. The latter is not an OS
+memory cap. CACHE_TTL defaults to 600 seconds (32 pages, memory only).
+Concurrent loads share one fetch. No automatic retries on failure.
+No raw /frame for safety. Full Perl parity, public deployment, live external
+fetch in the development sandbox and arm64 remain unverified.
+
+Planned separately: MCP, visual selection and localization, then dynamic
+rendering and other feed formats. Original XPathFeed © 2013 onishi, same
+terms as Perl 5. See [LICENSE](LICENSE).
