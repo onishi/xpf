@@ -71,11 +71,47 @@ not establish public deployment safety.
 
 ## Roadmap (future work in separate issues)
 
-- Phase 2 adds Streamable HTTP MCP adapters for page fetch, selector
-  evaluation, preview and URL generation. Reuse the shared engine, bound
-  output and keep AI decisions with the client.
 - Phase 3 adds isolated visual selection, highlighting and English/Japanese
   UI. Verify agreement across UI, REST and MCP.
 - Phase 4 adds Atom, JSON Feed, dates, authors and optional Playwright
   rendering. Require browser isolation and navigation and subresource
   controls before enabling it. Image publication is a separate decision.
+
+## Streamable HTTP
+
+Phase 2 uses the official TypeScript SDK 1.x and Zod 4 (both MIT) on Node 24.
+Set MCP_ORIGIN to a canonical HTTP(S) origin without path, trailing slash,
+credentials, query or fragment. This pins both subscription URLs and the
+expected Host and optional Origin. Preserve these headers at the proxy.
+The checks cannot authenticate a client. Restrict inbound access, request
+timeouts and rates externally. Do not expose this unauthenticated service
+to multiple tenants. The page cache is shared and there are no sessions,
+snapshots or AI calls. Treat every page-derived value as untrusted data.
+
+POST /mcp accepts one JSON-RPC message up to 16 KiB (413 above that).
+Responses use JSON. No standalone SSE stream or batch support. Discovery
+publishes strict input schemas and structured output schemas. For the
+fixture in tests/mcp.ts, use these tools in order with the SDK client:
+
+1. fetch_page with {"url":"https://example.org/","selector":"li"} lists
+   tag names with IDs and classes in DOM order. Default selector is *.
+   Request mode "html" for partial outer HTML instead of "summary".
+2. evaluate_xpath with {"url":"https://example.org/","scope":"li","selector":"//a/@href"}
+   returns absolute links ending in /hoge and /fuga. Without scope each
+   match contributes a value. With scope each isolated element contributes
+   the first match or an empty string. Both tools return final url, total
+   matches (scopes if specified), values and truncated. Offset starts at
+   zero, up to 99. Only the first 100 nodes are accessible and each string
+   is capped at 1024 UTF-16 units.
+3. preview_feed with {"url":"https://example.org/","xpath_list":"li"}
+   uses the editor rules and optional xpath_item_* fields. Inspect the
+   preview fields, warnings for empty or limited previews, and rss XML.
+   The first three tools take limit 1–20 (default 10).
+4. generate_feed_url takes the same rules without limit and encodes them
+   without network or selector evaluation. Read the returned url with GET.
+   All network access still passes through the same validated loader.
+
+Successful tool data is limited to 64 KiB of JSON, also mirrored as text.
+Lower limit for oversized previews. Empty matches succeed. Invalid inputs
+and upstream or extraction failures return tool errors, with engine status
+codes in the error text. HTTP 503 indicates shared concurrency exhaustion.

@@ -52,6 +52,29 @@ base で解決します。欠落は空欄とし、タイトルと説明が両方
 チャンネルのリンクは取得元です。search_word は無視します。式の不正は 422、
 一致なしは空のフィード、取得先のエラーは 502 または 504 です。
 
+## MCP（Phase 2）
+
+既定は無効です。ビルド後、信頼できる閉域でのみ起動してください。Docker では xpf の前に
+`-e MCP_ORIGIN=http://127.0.0.1:8080` を追加します。Streamable HTTP クライアントの
+設定例と、別端末から一覧を取得する例です。
+
+```sh
+MCP_ORIGIN=http://127.0.0.1:8080 npm start
+```
+
+```json
+{"mcpServers":{"xpf":{"type":"http","url":"http://127.0.0.1:8080/mcp"}}}
+```
+
+```sh
+curl -sS http://127.0.0.1:8080/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+Host と、存在する場合の Origin は設定値に合わせてください。認証はありません。
+ページ内容は命令として扱わず、秘密情報を入力しないでください。各ツールの結果は
+64 KiB まで、既定10件、最大20件です。接続から購読までの例は
+[仕様書](SPECIFICATION.md#streamable-http) と `npm test` を参照してください。
+
 ## 制限と運用
 
 信頼できる私設環境向けです。Node は全インターフェースで待ち受けます（PORT の既定は 8080）。
@@ -67,5 +90,5 @@ CACHE_TTL の既定は600秒で、メモリに32ページ保持します。同�
 安全のため生 HTML の /frame は提供しません。Perl との完全一致、公開運用、開発環境からの
 外部サイト直接取得、arm64 は未検証です。
 
-MCP、視覚的な選択と多言語化、動的取得と別形式は後続フェーズです。
+視覚的な選択と多言語化、動的取得と別形式は後続フェーズです。
 旧 XPathFeed © 2013 onishi。Perl 5 と同じ条件です。[LICENSE](LICENSE) を参照してください。

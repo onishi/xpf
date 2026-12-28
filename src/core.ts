@@ -29,7 +29,27 @@ export function parse(q: URLSearchParams) {
 export async function preview(q: URLSearchParams, fetcher: Fetcher) {
 	const { url, rules, list } = parse(q);
 	const page = await fetcher(url);
-	return new Promise<Feed>((ok, fail) => {
+	return run<Feed>({ page, rules, list });
+}
+export type Inspection = {
+	page: Page;
+	selector: string;
+	scope?: string;
+	mode: "summary" | "html" | "value";
+	offset: number;
+	limit: number;
+};
+export type Matches = {
+	url: string;
+	total: number;
+	values: string[];
+	truncated: boolean;
+};
+export function inspect(input: Inspection) {
+	return run<Matches>(input);
+}
+function run<T>(job: Job | Inspection) {
+	return new Promise<T>((ok, fail) => {
 		const child = fork(new URL("./extract.js", import.meta.url), [], {
 			serialization: "advanced",
 			silent: true,
@@ -43,13 +63,13 @@ export async function preview(q: URLSearchParams, fetcher: Fetcher) {
 		};
 		child.once("error", limit);
 		child.once("exit", limit);
-		child.once("message", (result: Feed | null) => {
+		child.once("message", (result: T | null) => {
 			clearTimeout(timer);
 			child.kill();
 			if (!result) fail(new Failure("Invalid selector or document", 422));
 			else ok(result);
 		});
-		child.send({ page, rules, list });
+		child.send(job);
 	});
 }
 function xmlEscape(s: string) {
