@@ -1,0 +1,31 @@
+{
+	"name": "xpf",
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"@hono/node-server": "^2.2.0",
+		"hono": "^5.0.6",
+		"html-encoding-sniffer": "^7.0.0",
+		"ipaddr.js": "^2.5.0",
+		"jsdom": "^31.3.0",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.12",
+		"@types/jsdom": "^30.0.0",
+		"@types/node": "^26.6.12",
+		"@types/react": "^19.3.4",
+		"@types/react-dom": "^19.3.0",
+		"rss-parser": "^3.13.0",
+		"typescript": "^7.1.2",
+		"vite": "^8.4.6"
+	},
+	"scripts": {
+		"build": "tsc && vite build",
+		"typecheck": "tsc --noEmit",
+		"lint": "biome lint src tests/*.ts",
+		"test": "tsc && node --test build/tests/*.js",
+		"start": "node build/src/server.js"
+	}
+}
