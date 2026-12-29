@@ -158,6 +158,28 @@ test("large escaped RSS is rejected before delivery", async () => {
 	assert.match(await response.text(), /Output too large/);
 });
 
+test("public Atom and JSON share response bounds", async () => {
+	const api = app(
+		async (url) => ({
+			...page(url),
+			bytes: Buffer.from(
+				`<li><time>2024-02-29T00:00:00Z</time><b>A</b>${"雪".repeat(4096)}</li>`.repeat(
+					50,
+				),
+			),
+		}),
+		undefined,
+		true,
+	);
+	for (const format of ["atom", "json"]) {
+		const response = await api.request(
+			`/feed?url=example.org&xpath_list=li&xpath_item_date=time&xpath_item_author=b&format=${format}`,
+			{ headers },
+		);
+		assert.equal(response.status, 422);
+		assert.match(await response.text(), /Output too large/);
+	}
+});
 test("only public MCP times out slow bodies, both enforce 16 KiB", async () => {
 	const origin = "https://xpathfeed.com";
 	const prefix = '{"jsonrpc":"2.0","id":1,';

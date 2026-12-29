@@ -206,3 +206,106 @@ test("preview and RSS omit script and style text while preserving attributes", a
 	);
 	assert.equal((await attr.json()).items[0].image, "https://example.org/data");
 });
+
+import { timestamp } from "../src/date.js";
+import { JSDOM } from "jsdom";
+test("calendar and zone required", () => {
+	for (const value of [
+		"",
+		"2023-02-29T12:00:00Z",
+		"2024-02-30T12:00:00Z",
+		"2024-02-29",
+		"2024-02-29T12:00:00",
+		"2024-02-29T12:00:00-00:00",
+		"2024-02-29T24:00:00Z",
+	])
+		assert.equal(timestamp(value), undefined);
+	assert.equal(
+		timestamp("2024-02-29T23:00:00.1-02:00"),
+		"2024-03-01T01:00:00.100Z",
+	);
+});
+test("one cached source, stable RSS and JSON IDs, well-formed Atom", async () => {
+	let calls = 0;
+	const api = app(async () => {
+		calls++;
+		return { ...page, bytes: readFileSync("tests/metadata.html") };
+	});
+	const base = "?url=example.org&xpath_list=li";
+	const full = `${base}&xpath_item_date=//time/@datetime&xpath_item_author=b`;
+	const get = (q: string) => api.request(`/feed${q}`);
+	const old = await (await get(base)).text();
+	assert.equal(await (await get(`${base}&format=rss`)).text(), old);
+	const xml = await (await get(full)).text();
+	const parsed = await new Parser().parseString(xml);
+	assert.equal(
+		parsed.items[0].guid,
+		(await new Parser().parseString(old)).items[0].guid,
+	);
+	assert.equal(parsed.items[0].isoDate, "2024-02-29T16:00:00.000Z");
+	assert.equal(parsed.items[0].creator, "雪 & <Ana>");
+	const json = await get(`${full}&format=json`);
+	assert.equal(
+		json.headers.get("Content-Type"),
+		"application/feed+json; charset=utf-8",
+	);
+	const data = await json.json();
+	assert.equal(data.version, "https://jsonfeed.org/version/1.1");
+	assert.equal(data.items[0].id, parsed.items[0].guid);
+	assert.equal(data.items[0].url, "https://example.org/posts/one?a=1&b=2");
+	assert.equal(data.items[1].url, undefined);
+	assert.equal(data.items[0].authors[0].name, "雪 & <Ana>");
+	const atom = await get(`${full}&format=atom`);
+	assert.equal(
+		atom.headers.get("Content-Type"),
+		"application/atom+xml; charset=utf-8",
+	);
+	const d = new JSDOM(await atom.text(), { contentType: "application/xml" })
+		.window.document;
+	assert.equal(d.documentElement.namespaceURI, "http://www.w3.org/2005/Atom");
+	assert.equal(
+		d.querySelector("feed > updated")?.textContent,
+		"2024-03-01T00:00:00.000Z",
+	);
+	assert.equal(
+		d.querySelector("entry id")?.textContent,
+		`ni:///sha-256;${Buffer.from(data.items[0].id, "hex").toString("base64url")}`,
+	);
+	assert.equal(d.querySelector("entry name")?.textContent, "雪 & <Ana>");
+	assert.equal(
+		d.querySelector("entry link")?.getAttribute("href"),
+		data.items[0].url,
+	);
+	assert.equal(d.querySelectorAll("entry link").length, 1);
+	for (const q of [
+		base,
+		"?url=example.org&xpath_list=missing",
+		`${base}&xpath_item_date=time&xpath_item_author=b`,
+		`${base}&xpath_item_date=//time/@datetime`,
+	])
+		assert.equal((await get(`${q}&format=atom`)).status, 422);
+	assert.equal((await get(`${base}&xpath_item_author=[`)).status, 422);
+	assert.equal((await get(`${base}&format=yaml`)).status, 400);
+	assert.equal(calls, 1);
+});
+
+test("JSON Feed preserves complete emoji at text limits without changing RSS IDs", async () => {
+	for (const remaining of [1, 2]) {
+		const title = "a".repeat(512 - remaining);
+		const body = "b".repeat(4096 - remaining);
+		const bytes = Buffer.from(
+			`<meta charset="utf-8"><title>${title}😀</title><li><a>${title}😀</a><p>${body}😀</p></li>`,
+		);
+		const api = app(async () => ({ ...page, bytes }));
+		const path = "/feed?url=example.org&xpath_list=li&xpath_item_description=//p";
+		const response = await api.request(`${path}&format=json`);
+		assert.equal(response.status, 200);
+		const feed = await response.json();
+		const suffix = remaining === 2 ? "😀" : "";
+		assert.equal(feed.title, title + suffix);
+		assert.equal(feed.items[0].title, title + suffix);
+		assert.equal(feed.items[0].content_text, body + suffix);
+		const rss = await new Parser().parseString(await (await api.request(path)).text());
+		assert.equal(feed.items[0].id, rss.items[0].guid);
+	}
+});

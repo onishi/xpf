@@ -2,7 +2,7 @@
 
 [English](README.md) · [移行調査](docs.md) · [仕様と設計（英語）](SPECIFICATION.md) · [開発方針（英語）](CONTRIBUTING.md)
 
-公開された静的 HTML から XPath または CSS で RSS 2.0 を作ります。
+公開された静的 HTML から XPath または CSS で RSS 2.0、Atom、JSON Feed を作ります。
 設定は URL に保存され、登録、DB、AI キー、別の取得サーバーは不要です。
 
 **公開サービス:** 2026年12月29日に [xpathfeed.com](https://xpathfeed.com/) を再公開しました。
@@ -54,7 +54,23 @@ url（スキーム省略時は HTTP）と xpath_list が必須です。省略・
 base で解決します。欠落は空欄とし、タイトルと説明が両方ない記事は除外します。
 日付は補わず、画像は説明に安全に埋め込み、長さなどが不明な enclosure は省きます。
 チャンネルのリンクは取得元です。search_word は無視します。式の不正は 422、
-一致なしは空のフィード、取得先のエラーは 502 または 504 です。
+Atom を除き、一致なしは空のフィード、取得先のエラーは 502 または 504 です。
+
+## 形式と日時・著者
+
+`format` の省略または `rss` は RSS 2.0、`json` は JSON Feed 1.1、
+`atom` は Atom です。編集・プレビュー・購読 URL の末尾に次のように追加できます。
+
+```
+&format=atom&xpath_item_date=%2F%2Ftime%2F%40datetime&xpath_item_author=.byline
+```
+
+日時と著者の既定は未指定です。文字列を選ぶか、属性なら `//time/@datetime` などを入力します。
+日時は `2024-03-01T01:00:00+09:00` のように秒とタイムゾーンが必須で、小数秒は3桁までです。
+プレビューは UTC で表示します。RSS と JSON は不正な日付や欠落した著者を省きます。
+Atom は記事が0件、または日時や著者が欠ける記事があるとプレビュー・購読ともに 422 を返します。
+MCP でも同じキーを指定できます。preview_feed は rss を残し、選択に応じて atom または json を文字列で返します。
+[詳しい仕様](SPECIFICATION.md#static-formats)を参照してください。新形式の本番対応は未確認です。
 
 ## 画面で選択する
 
@@ -124,5 +140,5 @@ CACHE_TTL の既定は600秒で、メモリに32ページ保持します。同�
 安全のため生 HTML の /frame は提供しません。Perl との完全一致、公開時の長時間負荷、開発環境からの
 外部サイト直接取得、arm64 は未検証です。
 
-動的取得と別形式は後続フェーズです。
+動的取得は後続フェーズです。
 旧 XPathFeed © 2013 onishi。Perl 5 と同じ条件です。[LICENSE](LICENSE) を参照してください。

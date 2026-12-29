@@ -30,8 +30,10 @@ test("stateless HTTP client to standalone subscription", async (t) => {
 			url: url.href,
 			bytes:
 				url.pathname === "/large"
-					? Buffer.from((`<li>${"あ".repeat(4096)}</li>`).repeat(30))
-					: bytes,
+					? Buffer.from(`<li>${"あ".repeat(4096)}</li>`.repeat(30))
+					: url.pathname === "/metadata"
+						? readFileSync("tests/metadata.html")
+						: bytes,
 			type: "text/html",
 			time: Date.now(),
 			status: 200,
@@ -123,6 +125,22 @@ test("stateless HTTP client to standalone subscription", async (t) => {
 		(await (await fetch(feed.replace("/feed", "/api/preview"))).json()).items,
 		preview.items,
 	);
+	for (const format of ["atom", "json"]) {
+		const args = {
+			...rules,
+			url: `${url}metadata`,
+			format,
+			xpath_item_date: "//time/@datetime",
+			xpath_item_author: "b",
+		};
+		const selected = await call("preview_feed", args);
+		const link = String((await call("generate_feed_url", args)).url);
+		assert.equal(await (await fetch(link)).text(), selected[format]);
+		assert.deepEqual(
+			(await (await fetch(link.replace("/feed", "/api/preview"))).json()).items,
+			selected.items,
+		);
+	}
 	for (const args of [
 		{ selector: "[" },
 		{ limit: 21 },

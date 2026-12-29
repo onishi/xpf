@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { inspect, parse, preview, rss } from "./core.js";
+import { inspect, parse, preview, rss, serialize } from "./core.js";
 import { Failure, target, type Fetcher } from "./http.js";
 
 const str = z.string();
@@ -21,6 +21,9 @@ const rules = z.strictObject({
 	xpath_item_link: selector.optional(),
 	xpath_item_image: selector.optional(),
 	xpath_item_description: selector.optional(),
+	xpath_item_author: str.max(512).optional(),
+	xpath_item_date: str.max(512).optional(),
+	format: z.enum(["rss", "atom", "json"]).optional(),
 });
 function query(input: z.infer<typeof rules>) {
 	const q = new URLSearchParams();
@@ -111,25 +114,42 @@ function server(load: Fetcher, origin: string) {
 		"preview_feed",
 		{
 			description:
-				"Preview static RSS and items. Reduce limit for large results.",
+				"Preview static feeds (Atom needs a zoned timestamp and author per item) and items. Reduce limit for large results.",
 			inputSchema: rules.extend({ limit }),
 			outputSchema: z.object({
 				title: str,
 				url: str,
 				items: z.array(
-					z.object({ title: str, link: str, image: str, description: str }),
+					z.object({
+						title: str,
+						link: str,
+						image: str,
+						description: str,
+						date: str.optional(),
+						author: str.optional(),
+					}),
 				),
 				warnings: z.array(str),
 				rss: str,
+				atom: str.optional(),
+				json: str.optional(),
 			}),
 		},
 		(args) =>
 			result(async () => {
-				const feed = await preview(query(args), load);
+				const q = query(args);
+				const feed = await preview(q, load);
 				const warnings = feed.items.length ? [] : ["No items"];
 				if (feed.items.length > args.limit) warnings.push("Preview truncated");
-				feed.items = feed.items.slice(0, args.limit);
-				return { ...feed, warnings, rss: rss(feed) };
+				const sample = { ...feed, items: feed.items.slice(0, args.limit) };
+				return {
+					...sample,
+					warnings,
+					rss: rss(sample),
+					...(args.format && args.format !== "rss"
+						? { [args.format]: serialize(feed, q, args.limit).body }
+						: {}),
+				};
 			}),
 	);
 	m.registerTool(

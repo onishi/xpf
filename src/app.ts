@@ -4,7 +4,7 @@ import { mcp } from "./mcp.js";
 import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { cache, fetchPage, Failure } from "./http.js";
-import { preview, rss, outline } from "./core.js";
+import { preview, serialize, outline } from "./core.js";
 export function app(
 	fetcher?: typeof fetchPage,
 	origin = process.env.MCP_ORIGIN,
@@ -84,11 +84,14 @@ export function app(
 		api.all("/mcp", (c) => handle(c.req.raw));
 	}
 	api.on("GET", ["/feed", "/api/preview"], async (c) => {
-		const feed = await preview(new URL(c.req.url).searchParams, load);
-		if (c.req.path === "/feed")
-			return c.body(rss(feed), 200, {
-				"Content-Type": "application/rss+xml; charset=utf-8",
+		const q = new URL(c.req.url).searchParams;
+		const feed = await preview(q, load);
+		if (c.req.path === "/feed") {
+			const { body, type } = serialize(feed, q);
+			return c.body(body, 200, {
+				"Content-Type": `${type}; charset=utf-8`,
 			});
+		}
 		return c.json(feed);
 	});
 	api.onError((e, c) => {
