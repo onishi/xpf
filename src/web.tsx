@@ -107,7 +107,10 @@ function Editor() {
 				status(["", ""]);
 			} else {
 				history.replaceState(null, "", `/?${query}`);
-				show({ feed: data, url: `${location.origin}/feed?${query}` });
+				show({
+					feed: data,
+					url: `${response.headers.get("X-Xpf-Origin") === "https://xpathfeed.com" ? "https://xpathfeed.com" : location.origin}/feed?${query}`,
+				});
 				status([`${data.items.length} items`, `${data.items.length} 件`]);
 			}
 		} catch {

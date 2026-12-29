@@ -143,7 +143,7 @@ function server(load: Fetcher, origin: string) {
 	);
 	return m;
 }
-export function mcp(load: Fetcher, origin: string) {
+export function mcp(load: Fetcher, origin: string, published = false) {
 	const base = new URL(origin);
 	if (base.origin !== origin || !["https:", "http:"].includes(base.protocol))
 		throw new Error("Invalid MCP_ORIGIN");
@@ -159,15 +159,30 @@ export function mcp(load: Fetcher, origin: string) {
 		if (!reader) return new Response(null, { status: 400 });
 		const chunks: Uint8Array[] = [];
 		let size = 0;
-		for (;;) {
-			const { value, done } = await reader.read();
-			if (done) break;
-			size += value.length;
-			if (size > 16384) {
-				void reader.cancel();
-				return new Response(null, { status: 413 });
+		let timer: NodeJS.Timeout | undefined;
+		let deadline = Infinity;
+		if (published) {
+			deadline = performance.now() + 5000;
+			timer = setTimeout(() => {
+				deadline = 0;
+				void reader.cancel().catch(() => {});
+			}, 5000);
+		}
+		try {
+			for (;;) {
+				const { value, done } = await reader.read();
+				if (published && performance.now() >= deadline)
+					return new Response(null, { status: 408 });
+				if (done) break;
+				size += value.length;
+				if (size > 16384) {
+					void reader.cancel().catch(() => {});
+					return new Response(null, { status: 413 });
+				}
+				chunks.push(value);
 			}
-			chunks.push(value);
+		} finally {
+			clearTimeout(timer);
 		}
 		let parsedBody: unknown;
 		try {
@@ -180,10 +195,33 @@ export function mcp(load: Fetcher, origin: string) {
 			sessionIdGenerator: undefined,
 			enableJsonResponse: true,
 		});
-		const instance = server(load, origin);
+		let busy = false;
+		const instance = server(async (url) => {
+			try {
+				return await load(url);
+			} catch (e) {
+				if (e instanceof Failure && e.status === 503) busy = true;
+				throw e;
+			}
+		}, origin);
 		try {
 			await instance.connect(transport);
-			return await transport.handleRequest(req, { parsedBody });
+			const response = await transport.handleRequest(req, { parsedBody });
+			if (!published) return response;
+			if (busy) throw new Failure("Outbound budget exhausted", 503);
+			// Do not echo SDK diagnostics, invalid keys or tool arguments.
+			if (!response.ok)
+				return new Response("Invalid MCP request", { status: response.status });
+			if (!response.body) return response;
+			const data = await response.json();
+			if (data.error)
+				data.error = { code: data.error.code, message: "Invalid MCP request" };
+			if (data.result?.isError)
+				data.result = {
+					isError: true,
+					content: [{ type: "text", text: "Tool request failed" }],
+				};
+			return Response.json(data);
 		} finally {
 			await instance.close();
 		}

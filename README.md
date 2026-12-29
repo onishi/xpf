@@ -93,6 +93,14 @@ for an offline client-to-subscription example.
 
 ## Limits and deployment
 
+For the proposed anonymous service only, see the [runbook](docs/public.md).
+PUBLIC_MODE=1 binds loopback, fixes the Web and MCP origin to
+https://xpathfeed.com and enables one shared job, 24 requests/minute
+and 8/client (one shared client by default). Public operation is unverified.
+
+### Private defaults
+
+
 Use a trusted private network. Node listens on all interfaces (PORT 8080).
 Restrict inbound access. Before public use add authentication, rate limits,
 outbound firewall rules, resource limits and query log redaction. Never put

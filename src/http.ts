@@ -142,34 +142,52 @@ export function request(
 		req.on("error", fail);
 	});
 }
-export const fetchPage: Fetcher = async (url, old) => {
-	const signal = AbortSignal.timeout(10000);
-	const timeout = new Promise<never>((_, fail) =>
-		signal.addEventListener(
-			"abort",
-			() => fail(new Failure("Fetch timeout", 504)),
-			{ once: true },
-		),
-	);
-	try {
-		for (let i = 0; i <= 4; i++) {
-			const { address } = await Promise.race([resolve(url.hostname), timeout]);
-			const result = await Promise.race([
-				request(url, address, signal, old),
-				timeout,
-			]);
-			if (!(result instanceof URL)) return result;
-			url = result;
+export function boundedFetch(
+	hop?: (host: string, address?: string) => void,
+): Fetcher {
+	// OS lookups can outlive a timed-out request.
+	let resolving = 0;
+	return async (url, old) => {
+		const signal = AbortSignal.timeout(10000);
+		const timeout = new Promise<never>((_, fail) =>
+			signal.addEventListener(
+				"abort",
+				() => fail(new Failure("Fetch timeout", 504)),
+				{ once: true },
+			),
+		);
+		try {
+			for (let i = 0; i <= 4; i++) {
+				const host = url.hostname;
+				hop?.(host);
+				if (hop && resolving >= 2) throw new Failure("DNS busy", 503);
+				resolving++;
+				const { address } = await Promise.race([
+					resolve(host).finally(() => {
+						resolving--;
+					}),
+					timeout,
+				]);
+				hop?.(host, address);
+				const result = await Promise.race([
+					request(url, address, signal, old),
+					timeout,
+				]);
+				if (!(result instanceof URL)) return result;
+				url = result;
+			}
+			throw new Failure("Too many redirects", 502);
+		} catch (e) {
+			if (e instanceof Failure) throw e;
+			throw new Failure("Fetch failed", 502);
 		}
-		throw new Failure("Too many redirects", 502);
-	} catch (e) {
-		if (e instanceof Failure) throw e;
-		throw new Failure("Fetch failed", 502);
-	}
-};
+	};
+}
+export const fetchPage = boundedFetch();
 export function cache(
 	fetcher: Fetcher,
 	ttl = Number(process.env.CACHE_TTL ?? 600),
+	capacity = 32,
 ) {
 	const entries = new Map<string, Page>();
 	const pending = new Map<string, Promise<Page>>();
@@ -182,7 +200,7 @@ export function cache(
 		const job = fetcher(url, old)
 			.then((page) => {
 				entries.set(key, page);
-				if (entries.size > 32)
+				if (entries.size > capacity)
 					entries.delete(entries.keys().next().value as string);
 				return page;
 			})
