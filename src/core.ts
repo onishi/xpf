@@ -1,3 +1,4 @@
+import type { Outline } from "./outline.js";
 import { fork } from "node:child_process";
 import { createHash } from "node:crypto";
 import { Failure, target, type Page, type Fetcher } from "./http.js";
@@ -48,7 +49,23 @@ export type Matches = {
 export function inspect(input: Inspection) {
 	return run<Matches>(input);
 }
-function run<T>(job: Job | Inspection) {
+export type Visual = Job & { field: keyof Item | ""; blank: boolean };
+export async function outline(q: URLSearchParams, load: Fetcher) {
+	const field = q.get("field") || "";
+	if (field && !Object.hasOwn(defaults, field))
+		throw new Failure("Invalid field");
+	const blank = !q.get("xpath_list");
+	if (blank) q.set("xpath_list", "*");
+	const { url, list, rules } = parse(q);
+	return run<Outline>({
+		page: await load(url),
+		list,
+		rules,
+		blank,
+		field: field as Visual["field"],
+	});
+}
+function run<T>(job: Job | Inspection | Visual) {
 	return new Promise<T>((ok, fail) => {
 		const child = fork(new URL("./extract.js", import.meta.url), [], {
 			serialization: "advanced",

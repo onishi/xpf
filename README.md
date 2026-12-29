@@ -54,6 +54,17 @@ Images appear in escaped descriptions without incomplete enclosures. Channel
 links point to the source. search_word is ignored. Invalid rules give 422,
 zero matches give an empty feed and upstream failures give 502 or 504.
 
+## Visual selection
+
+Choose English or Japanese. Enter a public page URL and press **Inspect page**.
+For a list like [this fixture](tests/list.html), choose CSS and press the first
+li row with Enter. Check both marked rows (`ul > li`). Switch Pick to Link and
+select an a row (`//a/@href`). Repeat for Title, Image or Description.
+Links and images use XPath attributes automatically. Edit ambiguous rules
+manually and inspect again. Preview the feed and copy its URL to your reader.
+The text outline shows up to 300 elements with short labels and highlights
+the first 100 items or their first field matches. [Mobile example](docs/inspector-ja.png).
+
 ## MCP (Phase 2)
 
 Disabled by default. After building, start only on a trusted private network.
@@ -98,6 +109,6 @@ Concurrent loads share one fetch. No automatic retries on failure.
 No raw /frame for safety. Full Perl parity, public deployment, live external
 fetch in the development sandbox and arm64 remain unverified.
 
-Planned separately: visual selection and localization, then dynamic
+Planned separately: dynamic
 rendering and other feed formats. Original XPathFeed © 2013 onishi, same
 terms as Perl 5. See [LICENSE](LICENSE).

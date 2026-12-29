@@ -2,7 +2,7 @@ import { mcp } from "./mcp.js";
 import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { cache, fetchPage, Failure } from "./http.js";
-import { preview, rss } from "./core.js";
+import { preview, rss, outline } from "./core.js";
 export function app(fetcher = fetchPage, origin = process.env.MCP_ORIGIN) {
 	const load = cache(fetcher);
 	const api = new Hono();
@@ -20,7 +20,8 @@ export function app(fetcher = fetchPage, origin = process.env.MCP_ORIGIN) {
 	api.get("/assets/*", serveStatic({ root: "./dist" }));
 	api.get("/", serveStatic({ path: "./dist/index.html" }));
 	api.use("*", async (c, next) => {
-		if (!["/feed", "/api/preview", "/mcp"].includes(c.req.path)) return next();
+		if (!["/feed", "/api/preview", "/api/outline", "/mcp"].includes(c.req.path))
+			return next();
 		if (active >= 4) return c.json({ error: "Busy" }, 503);
 		active++;
 		try {
@@ -29,6 +30,9 @@ export function app(fetcher = fetchPage, origin = process.env.MCP_ORIGIN) {
 			active--;
 		}
 	});
+	api.get("/api/outline", async (c) =>
+		c.json(await outline(new URL(c.req.url).searchParams, load)),
+	);
 	if (origin) {
 		const handle = mcp(load, origin);
 		api.all("/mcp", (c) => handle(c.req.raw));
