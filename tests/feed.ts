@@ -288,3 +288,24 @@ test("one cached source, stable RSS and JSON IDs, well-formed Atom", async () =>
 	assert.equal((await get(`${base}&format=yaml`)).status, 400);
 	assert.equal(calls, 1);
 });
+
+test("JSON Feed preserves complete emoji at text limits without changing RSS IDs", async () => {
+	for (const remaining of [1, 2]) {
+		const title = "a".repeat(512 - remaining);
+		const body = "b".repeat(4096 - remaining);
+		const bytes = Buffer.from(
+			`<meta charset="utf-8"><title>${title}😀</title><li><a>${title}😀</a><p>${body}😀</p></li>`,
+		);
+		const api = app(async () => ({ ...page, bytes }));
+		const path = "/feed?url=example.org&xpath_list=li&xpath_item_description=//p";
+		const response = await api.request(`${path}&format=json`);
+		assert.equal(response.status, 200);
+		const feed = await response.json();
+		const suffix = remaining === 2 ? "😀" : "";
+		assert.equal(feed.title, title + suffix);
+		assert.equal(feed.items[0].title, title + suffix);
+		assert.equal(feed.items[0].content_text, body + suffix);
+		const rss = await new Parser().parseString(await (await api.request(path)).text());
+		assert.equal(feed.items[0].id, rss.items[0].guid);
+	}
+});

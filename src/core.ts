@@ -113,6 +113,12 @@ function xmlEscape(s: string) {
 		.replaceAll('"', "&quot;")
 		.replaceAll("'", "&apos;");
 }
+// Repair truncated UTF-16 only after computing the legacy RSS GUID.
+// Unicode mode matches isolated surrogates but leaves complete pairs intact.
+function jsonText(value: string) {
+	return value.replace(/[\ud800-\udfff]/gu, "");
+}
+
 function identified(f: Feed) {
 	const counts = new Map<string, number>();
 	for (const { link } of f.items) counts.set(link, (counts.get(link) ?? 0) + 1);
@@ -171,13 +177,13 @@ export function serialize(f: Feed, q: URLSearchParams, limit = f.items.length) {
 			type: "application/feed+json",
 			body: JSON.stringify({
 				version: "https://jsonfeed.org/version/1.1",
-				title: f.title,
+				title: jsonText(f.title),
 				home_page_url: f.url,
 				items: items.map((i) => ({
 					id: i.guid,
 					url: i.link || undefined,
-					title: i.title || undefined,
-					content_text: i.description || i.title,
+					title: jsonText(i.title) || undefined,
+					content_text: jsonText(i.description || i.title),
 					image: i.image || undefined,
 					date_published: i.date,
 					authors: i.author ? [{ name: i.author }] : undefined,
