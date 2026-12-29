@@ -159,14 +159,19 @@ export function mcp(load: Fetcher, origin: string, published = false) {
 		if (!reader) return new Response(null, { status: 400 });
 		const chunks: Uint8Array[] = [];
 		let size = 0;
-		const timer = setTimeout(() => {
-			void reader.cancel().catch(() => {});
-		}, 5000);
-		const deadline = performance.now() + 5000;
+		let timer: NodeJS.Timeout | undefined;
+		let deadline = Infinity;
+		if (published) {
+			deadline = performance.now() + 5000;
+			timer = setTimeout(() => {
+				deadline = 0;
+				void reader.cancel().catch(() => {});
+			}, 5000);
+		}
 		try {
 			for (;;) {
 				const { value, done } = await reader.read();
-				if (performance.now() >= deadline)
+				if (published && performance.now() >= deadline)
 					return new Response(null, { status: 408 });
 				if (done) break;
 				size += value.length;

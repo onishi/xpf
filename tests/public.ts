@@ -1,3 +1,4 @@
+import { mcp } from "../src/mcp.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { app } from "../src/app.js";
@@ -155,4 +156,43 @@ test("large escaped RSS is rejected before delivery", async () => {
 	});
 	assert.equal(response.status, 422);
 	assert.match(await response.text(), /Output too large/);
+});
+
+test("only public MCP times out slow bodies, both enforce 16 KiB", async () => {
+	const origin = "https://xpathfeed.com";
+	const prefix = '{"jsonrpc":"2.0","id":1,';
+	const suffix = '"method":"tools/list"}';
+	await Promise.all(
+		[false, true].map(async (published) => {
+			const handle = mcp(async (url) => page(url), origin, published);
+			const post = (body: string | ReadableStream<Uint8Array>) => {
+				const init = { method: "POST", headers, body, duplex: "half" as const };
+				return handle(new Request(`${origin}/mcp`, init));
+			};
+			const limit = (prefix + suffix).padEnd(16384);
+			assert.equal((await post(limit)).status, 200);
+			assert.equal((await post(`${limit} `)).status, 413);
+			let timer: NodeJS.Timeout;
+			let cancelled = false;
+			const response = await post(
+				new ReadableStream<Uint8Array>({
+					start(controller) {
+						controller.enqueue(Buffer.from(prefix));
+						timer = setTimeout(() => {
+							controller.enqueue(Buffer.from(suffix));
+							controller.close();
+						}, 5500);
+					},
+					cancel() {
+						cancelled = true;
+						clearTimeout(timer);
+					},
+				}),
+			);
+			assert.equal(response.status, published ? 408 : 200);
+			assert.equal(cancelled, published);
+			if (!published)
+				assert.equal((await response.json()).result.tools.length, 4);
+		}),
+	);
 });
