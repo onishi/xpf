@@ -1,9 +1,28 @@
-# Anonymous service runbook (proposed, unverified on the host)
+# Anonymous service runbook
 
-Keep ingress disabled until independent review, Phase 3 merge, fresh main
-diff and CI, host checks and separate owner approval. Never submit secrets.
+The hosted service was relaunched on December 29, 2026 after independent
+review, merge, CI, host and edge checks, and owner approval. Keep ingress
+disabled for future deployments until equivalent checks pass. Never submit secrets.
 Only fetch permitted pages in accordance with terms, robots.txt and site
 limits. No automated robots enforcement. Do not retry denials.
+
+## Initial hosted rollout
+
+The live service uses a separate loopback Node 24 process under a dedicated
+unprivileged account, systemd resource limits, a service-scoped outbound
+firewall, and Cloudflare Tunnel. The private instance remains isolated.
+The initial rollout verified health and loopback binding, resource limits,
+DNS and HTTPS egress, blocked local destinations, firewall reapplication
+on service restart, and co-resident service health. Public HTTPS, HTTP-to-HTTPS
+redirect, cache bypass, origin and HTTP method rejection, preview, RSS
+(including a real public feed), MCP discovery and feed URL generation passed.
+A concurrent request returned Busy and succeeded after waiting; the initial
+shared-client budget is deliberately conservative. `TRUST_TUNNEL` remains unset.
+
+Long-running reader subscriptions after restarts, sustained load, full edge
+log redaction, and exclusive trusted-proxy attribution remain unverified.
+Do not submit private data or secrets; edge security systems may retain
+sampled request metadata. The exact host configuration is managed separately.
 
 ## Isolated start
 
@@ -41,7 +60,7 @@ throughout. Verify edge retention and redaction before opening ingress.
 One active dynamic request, no queue, 16 sockets and 20 s idle timeout.
 A single 128 MiB old-space child leaves room for native allocations and
 the parent within the proposed 384 MiB cgroup on a shared 1 GiB host.
-Measure before use. Eight 1 MiB pages for 600 s. Each rolling minute
+Measure before use and after deployment. Eight 1 MiB pages for 600 s. Each rolling minute
 allows 24 dynamic requests (including cache hits and errors), 8 per IPv4
 or IPv6 /64, 12 outbound attempts including redirects, 4 per hostname and
 4 per resolved network. This reserves capacity for other readers and
@@ -63,7 +82,8 @@ cache bypass at edge and absence of query strings in logs. Observe aggregate
 429/503/5xx, latency, timeout counts, docker stats, cgroup memory.events,
 host MemAvailable, swap, CPU and neighboring service latency. Stop on OOM,
 sustained pressure, repeated timeouts, leakage or neighbor degradation.
-First disable only this tunnel route, then docker stop xpf-public.
+First disable only this tunnel route, then stop the public service (`docker stop
+xpf-public` for the example above or the corresponding systemd unit).
 Verify ingress closed and prior private service health. Restore recorded
 private image/settings if necessary, never route traffic to the private
 build. Reopen only after investigation and renewed approval.

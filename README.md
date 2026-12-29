@@ -5,6 +5,11 @@
 Make RSS 2.0 feeds from public static HTML with XPath or CSS. Rules live in
 the URL. No accounts, database, AI keys or separate fetch service.
 
+**Hosted service:** [xpathfeed.com](https://xpathfeed.com/) is available again
+as of December 29, 2026. Use the public Web UI, RSS or REST preview, or connect
+an MCP client to `https://xpathfeed.com/mcp`. The service is anonymous and
+rate limited. Only submit publicly accessible pages; never put secrets in URLs.
+
 ## Run locally
 
 Build your own image. No published image is required.
@@ -65,9 +70,17 @@ manually and inspect again. Preview the feed and copy its URL to your reader.
 The text outline shows up to 300 elements with short labels and highlights
 the first 100 items or their first field matches. [Mobile example](docs/inspector-ja.png).
 
-## MCP (Phase 2)
+## MCP
 
-Disabled by default. After building, start only on a trusted private network.
+The hosted service exposes anonymous Streamable HTTP at `https://xpathfeed.com/mcp`.
+For example:
+
+```json
+{"mcpServers":{"xpf":{"type":"http","url":"https://xpathfeed.com/mcp"}}}
+```
+
+For self-hosted private mode, MCP is disabled by default. After building,
+start only on a trusted private network.
 For Docker add `-e MCP_ORIGIN=http://127.0.0.1:8080` before xpf.
 Example Streamable HTTP client configuration and CLI discovery from another shell follow.
 
@@ -93,10 +106,14 @@ for an offline client-to-subscription example.
 
 ## Limits and deployment
 
-For the proposed anonymous service only, see the [runbook](docs/public.md).
+For anonymous service operation, see the [runbook](docs/public.md).
 PUBLIC_MODE=1 binds loopback, fixes the Web and MCP origin to
 https://xpathfeed.com and enables one shared job, 24 requests/minute
-and 8/client (one shared client by default). Public operation is unverified.
+and 8/client (one shared client by default). The hosted instance initially
+uses this conservative shared budget. On HTTP 429/503, respect `Retry-After`
+(at least 60 seconds); avoid parallel or immediate retries. Edge rate limits
+also apply. The Web, RSS, REST and MCP endpoints were smoke-tested on the
+deployed host; sustained load and long-running reader subscriptions are not yet verified.
 
 ### Private defaults
 
@@ -114,7 +131,7 @@ HTML, four concurrent jobs, 512 characters per selector, first 100 elements,
 4 seconds and 128 MiB V8 old space per extraction. The latter is not an OS
 memory cap. CACHE_TTL defaults to 600 seconds (32 pages, memory only).
 Concurrent loads share one fetch. No automatic retries on failure.
-No raw /frame for safety. Full Perl parity, public deployment, live external
+No raw /frame for safety. Full Perl parity, sustained public load, live external
 fetch in the development sandbox and arm64 remain unverified.
 
 Planned separately: dynamic
