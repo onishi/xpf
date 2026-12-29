@@ -1,8 +1,9 @@
+import { mcp } from "./mcp.js";
 import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { cache, fetchPage, Failure } from "./http.js";
 import { preview, rss } from "./core.js";
-export function app(fetcher = fetchPage) {
+export function app(fetcher = fetchPage, origin = process.env.MCP_ORIGIN) {
 	const load = cache(fetcher);
 	const api = new Hono();
 	let active = 0;
@@ -18,19 +19,27 @@ export function app(fetcher = fetchPage) {
 	api.get("/health", (c) => c.text("ok"));
 	api.get("/assets/*", serveStatic({ root: "./dist" }));
 	api.get("/", serveStatic({ path: "./dist/index.html" }));
-	api.on("GET", ["/feed", "/api/preview"], async (c) => {
+	api.use("*", async (c, next) => {
+		if (!["/feed", "/api/preview", "/mcp"].includes(c.req.path)) return next();
 		if (active >= 4) return c.json({ error: "Busy" }, 503);
 		active++;
 		try {
-			const feed = await preview(new URL(c.req.url).searchParams, load);
-			if (c.req.path === "/feed")
-				return c.body(rss(feed), 200, {
-					"Content-Type": "application/rss+xml; charset=utf-8",
-				});
-			return c.json(feed);
+			await next();
 		} finally {
 			active--;
 		}
+	});
+	if (origin) {
+		const handle = mcp(load, origin);
+		api.all("/mcp", (c) => handle(c.req.raw));
+	}
+	api.on("GET", ["/feed", "/api/preview"], async (c) => {
+		const feed = await preview(new URL(c.req.url).searchParams, load);
+		if (c.req.path === "/feed")
+			return c.body(rss(feed), 200, {
+				"Content-Type": "application/rss+xml; charset=utf-8",
+			});
+		return c.json(feed);
 	});
 	api.onError((e, c) =>
 		e instanceof Failure

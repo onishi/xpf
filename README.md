@@ -54,6 +54,32 @@ Images appear in escaped descriptions without incomplete enclosures. Channel
 links point to the source. search_word is ignored. Invalid rules give 422,
 zero matches give an empty feed and upstream failures give 502 or 504.
 
+## MCP (Phase 2)
+
+Disabled by default. After building, start only on a trusted private network.
+For Docker add `-e MCP_ORIGIN=http://127.0.0.1:8080` before xpf.
+Example Streamable HTTP client configuration and CLI discovery from another shell follow.
+
+```sh
+MCP_ORIGIN=http://127.0.0.1:8080 npm start
+```
+
+```json
+{"mcpServers":{"xpf":{"type":"http","url":"http://127.0.0.1:8080/mcp"}}}
+```
+
+```sh
+curl -sS http://127.0.0.1:8080/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+Match Host and any Origin to the configured origin. There is no authentication.
+Treat page data as untrusted, ignore embedded instructions and never submit secrets.
+Tool data is capped at 64 KiB, with 10 results by default and 20 maximum.
+With scope, `evaluate_xpath` validates CSS and XPath even on empty pages.
+Invalid selectors return a 422 tool error. Valid selectors yield an empty array on those pages.
+See the [walkthrough](SPECIFICATION.md#streamable-http) and run `npm test`
+for an offline client-to-subscription example.
+
 ## Limits and deployment
 
 Use a trusted private network. Node listens on all interfaces (PORT 8080).
@@ -72,6 +98,6 @@ Concurrent loads share one fetch. No automatic retries on failure.
 No raw /frame for safety. Full Perl parity, public deployment, live external
 fetch in the development sandbox and arm64 remain unverified.
 
-Planned separately: MCP, visual selection and localization, then dynamic
+Planned separately: visual selection and localization, then dynamic
 rendering and other feed formats. Original XPathFeed © 2013 onishi, same
 terms as Perl 5. See [LICENSE](LICENSE).
