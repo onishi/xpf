@@ -20,7 +20,7 @@ Both routes use the same Hono handler in [app.ts](src/app.ts).
 1. [core.ts](src/core.ts) reads the first value of each parameter.
    Supply a URL and a nonblank list selector. Empty field selectors inherit
    defaults. Unknown keys including `search_word` have no effect. Omit
-   `format` or use `rss`. Any `render` parameter is rejected.
+   `format` or use `rss`, `atom` or `json`. Any `render` parameter is rejected.
 2. [http.ts](src/http.ts) shares in-flight requests by source URL. On
    expiry it sends available ETag and Last-Modified validators only to
    the matching prior page URL. A 304 refreshes cached bytes. Failures
@@ -48,9 +48,10 @@ RSS GUIDs are opaque SHA-256 digests. A unique link identifies its article.
 For shared links the input is the JSON array of link, title, description
 and image. For missing links it is the page URL, title and description.
 Identical inputs yield stable IDs independent of position. Identical records
-can coincide. Changes in link multiplicity or identifying text can change IDs.
+can coincide in RSS. Atom and JSON rehash subsequent occurrences with
+a colon and the number of preceding occurrences to keep IDs distinct. Changes in link multiplicity or identifying text can change IDs.
 
-Zero matches succeed with an empty list. Errors use JSON with an `error`
+Except for Atom, zero matches succeed with an empty list. Errors use JSON with an `error`
 string. Invalid parameters or blocked destinations return 400, selector
 evaluation or extraction limits 422, upstream failures 502, saturation 503
 and fetch timeout 504.
@@ -73,7 +74,7 @@ not establish public deployment safety.
 
 - Phase 3 adds isolated visual selection, highlighting and English/Japanese
   UI. See the inspector contract below.
-- Phase 4 adds Atom, JSON Feed, dates, authors and optional Playwright
+- Phase 4 implements static formats and metadata below. Defer Playwright
   rendering. Require browser isolation and navigation and subresource
   controls before enabling it. Image publication is a separate decision.
 
@@ -135,7 +136,7 @@ Assume hostile scripts, event handlers, forms, frames, CSS, base URLs and
 resource references. A remote frame could initiate requests even with
 scripts disabled. Instead React renders strings inside local buttons. No
 remote markup, attribute binding, styles or navigation enter the outline.
-Feed links and images are text in the editor. Only the local RSS URL is
+Feed links and images are text in the editor. Only the local feed URL is
 clickable. Inspecting still sends the source URL to the server. Keep secrets
 out of queries and treat labels as untrusted, including instructions.
 
@@ -144,3 +145,26 @@ Unsupported class punctuation falls back to tag matching. The editor checks
 the selected row against a fresh evaluation before updating the input.
 A class may be too broad or a page may change after cache expiry. Refine
 manually if the first field match differs and verify the final preview.
+
+## Static formats
+
+Set xpath_item_date (e.g. //time/@datetime) and xpath_item_author
+(e.g. .byline) explicitly. Both default off. Take trimmed first values,
+author as plain text up to 512 UTF-16 units. Accept a strict subset of
+[RFC 3339](https://www.rfc-editor.org/rfc/rfc3339.txt): calendar date,
+T, HH:mm:ss, optional 1–3 fractional digits and Z or ±HH:mm (case
+insensitive). No leap seconds, unknown -00:00 offset or UTC years outside
+1000–9999. Normalize to UTC milliseconds. Never substitute retrieval time.
+
+- Default format=rss retains [RSS 2.0](https://www.rssboard.org/rss-specification)
+  and GUID inputs. Add pubDate (whole seconds) and dc:creator for names.
+- format=json selects [JSON Feed 1.1](https://www.jsonfeed.org/version/1.1/),
+  with GUID as id, content_text, date_published and authors. Both formats
+  omit absent/invalid metadata, as does the JSON item preview.
+- format=atom selects [Atom](https://www.rfc-editor.org/rfc/rfc4287.txt).
+  Require at least one item and a date and author per emitted entry, else
+  fail preview and subscription with 422. Use dates as updated, latest
+  for feed updated. Use SHA-256 ni URIs for rule and entry identities.
+- MCP preview keeps rss and adds atom or json as serialized text when
+  selected. Validate before truncating. Generation validates rules only.
+  External readers and deployment of these additions remain unverified.

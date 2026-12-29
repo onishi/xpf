@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md) · [Migration notes](docs.md) · [Specification and design](SPECIFICATION.md) · [Contributing](CONTRIBUTING.md)
 
-Make RSS 2.0 feeds from public static HTML with XPath or CSS. Rules live in
+Make RSS 2.0, Atom or JSON feeds from public static HTML with XPath or CSS. Rules live in
 the URL. No accounts, database, AI keys or separate fetch service.
 
 **Hosted service:** [xpathfeed.com](https://xpathfeed.com/) is available again
@@ -57,7 +57,26 @@ Relative URLs use the final page and HTML base. Missing values become empty.
 Rows lacking both title and description are omitted. No dates are invented.
 Images appear in escaped descriptions without incomplete enclosures. Channel
 links point to the source. search_word is ignored. Invalid rules give 422,
-zero matches give an empty feed and upstream failures give 502 or 504.
+except for Atom, zero matches give an empty feed and upstream failures give 502 or 504.
+
+## Formats and metadata
+
+Omit `format` or choose `rss` for RSS 2.0. Choose `json` for JSON Feed 1.1
+or `atom` for Atom. Example query suffix for the editor, preview or feed:
+
+```
+&format=atom&xpath_item_date=%2F%2Ftime%2F%40datetime&xpath_item_author=.byline
+```
+
+Date and Author default off. Select text or enter `//time/@datetime` for
+an attribute. Use a zoned timestamp like `2024-03-01T01:00:00+09:00`
+(seconds required, up to three fractional digits). Preview shows UTC.
+RSS and JSON omit invalid dates and missing names. Atom needs at least
+one item and a date and author on every item, otherwise preview and
+subscription return 422. MCP uses the same keys. preview_feed retains
+rss and adds serialized atom or json when selected. See the
+[exact rules](SPECIFICATION.md#static-formats). Hosted support for the
+new formats has not been verified.
 
 ## Visual selection
 
@@ -134,6 +153,5 @@ Concurrent loads share one fetch. No automatic retries on failure.
 No raw /frame for safety. Full Perl parity, sustained public load, live external
 fetch in the development sandbox and arm64 remain unverified.
 
-Planned separately: dynamic
-rendering and other feed formats. Original XPathFeed © 2013 onishi, same
+Dynamic rendering is planned separately. Original XPathFeed © 2013 onishi, same
 terms as Perl 5. See [LICENSE](LICENSE).

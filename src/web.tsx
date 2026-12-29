@@ -2,7 +2,6 @@ import { createRoot } from "react-dom/client";
 import { useState, useEffect, useRef } from "react";
 import type { Feed } from "./core.js";
 import { candidate, type Outline, type Row } from "./outline.js";
-import "./style.css";
 
 const fields = [
 	["url", "Source URL", "取得先 URL", "https://example.org/news"],
@@ -11,6 +10,8 @@ const fields = [
 	["xpath_item_link", "Link", "リンク", "//a/@href"],
 	["xpath_item_image", "Image", "画像", "//img/@src"],
 	["xpath_item_description", "Description", "説明", "//*"],
+	["xpath_item_date", "Date", "日時", "//time/@datetime"],
+	["xpath_item_author", "Author", "著者", ".byline"],
 ];
 const params = new URLSearchParams(location.search);
 function Editor() {
@@ -22,6 +23,7 @@ function Editor() {
 	const [values, set] = useState(() =>
 		fields.map(([key]) => params.get(key) || ""),
 	);
+	const [format, choose] = useState(params.get("format") || "");
 	const [busy, wait] = useState(false);
 	const [msg, status] = useState(["", ""]);
 	const [index, target] = useState(1);
@@ -52,6 +54,7 @@ function Editor() {
 		fields.forEach(([key], i) => {
 			if (values[i]) query.set(key, values[i]);
 		});
+		if (format) query.set("format", format);
 		if (inspect) {
 			query.set("field", field);
 			if (row && tree) {
@@ -69,13 +72,18 @@ function Editor() {
 			const data = await response.json();
 			if (!response.ok) {
 				status(
-					response.status === 422
-						? data.error.includes("limit")
-							? ["Extraction limit exceeded", "抽出上限を超えました"]
-							: ["Invalid selector or document", "式または文書が無効です"]
-						: response.status === 400
-							? ["Check URL and selectors", "URL と式を確認してください"]
-							: ["Fetch failed or server busy", "取得失敗またはサーバー混雑"],
+					data.error?.startsWith("Atom")
+						? [
+								"Atom requires items with dates and authors",
+								"Atom は全記事に日時と著者が必要です（0 件不可）",
+							]
+						: response.status === 422
+							? data.error.includes("limit")
+								? ["Extraction limit exceeded", "抽出上限を超えました"]
+								: ["Invalid selector or document", "式または文書が無効です"]
+							: response.status === 400
+								? ["Check URL and selectors", "URL と式を確認してください"]
+								: ["Fetch failed or server busy", "取得失敗またはサーバー混雑"],
 				);
 				return;
 			}
@@ -132,7 +140,7 @@ function Editor() {
 					<option value="ja">日本語</option>
 				</select>
 			</header>
-			<h1>{t("Create an RSS feed", "RSS フィードを作成")}</h1>
+			<h1>{t("Create a feed", "フィードを作成")}</h1>
 			<p>
 				{t(
 					"Enter a public URL. Inspect the page and choose a repeating element, then select fields within it. You can also type CSS or XPath directly.",
@@ -147,6 +155,22 @@ function Editor() {
 				}}
 			>
 				<fieldset disabled={busy}>
+					<label>
+						{t("Format", "形式")}
+						<select
+							name="format"
+							value={format || "rss"}
+							onChange={(e) => {
+								choose(e.target.value);
+								show(undefined);
+								status(["", ""]);
+							}}
+						>
+							<option value="rss">RSS 2.0</option>
+							<option value="atom">Atom</option>
+							<option value="json">JSON Feed</option>
+						</select>
+					</label>
 					{fields.map(([key, en, jp, hint], i) => (
 						<label key={key}>
 							{t(en, jp)}
@@ -253,11 +277,14 @@ function Editor() {
 					>
 						{t("Copy URL", "URL をコピー")}
 					</button>{" "}
-					<a href={result.url}>{t("Open RSS", "RSS を開く")}</a>
+					<a href={result.url}>{t("Open feed", "フィードを開く")}</a>
 					{result.feed.items.map((i) => (
 						<article key={JSON.stringify(i)}>
 							<h3>{i.title}</h3>
 							{i.link}
+							<div>
+								{i.date} {i.author}
+							</div>
 							<p>{i.description}</p>
 							<small>{i.image}</small>
 						</article>

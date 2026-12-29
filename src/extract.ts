@@ -1,3 +1,4 @@
+import { timestamp } from "./date.js";
 import type { Visual } from "./core.js";
 import type { Outline, Row } from "./outline.js";
 import { JSDOM } from "jsdom";
@@ -91,7 +92,8 @@ function inspect({
 export function extract({ page, rules, list }: Job): Feed {
 	const { d, base } = parsePage(page);
 	const nodes = select(d, list);
-	if (!nodes.length) for (const rule of Object.values(rules)) select(d, rule);
+	if (!nodes.length)
+		for (const rule of Object.values(rules)) if (rule) select(d, rule);
 	const items = [];
 	for (const node of nodes.slice(0, 100)) {
 		const t = isolate(d, node);
@@ -100,11 +102,23 @@ export function extract({ page, rules, list }: Job): Feed {
 		}
 		const title = field(rules.title).slice(0, 512);
 		const description = field(rules.description).slice(0, 4096);
+		const date = rules.date ? timestamp(field(rules.date)) : undefined;
+		const author = rules.author
+			? field(rules.author)
+					.slice(0, 512)
+					.replace(
+						/[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu,
+						"",
+					)
+					.trim()
+			: "";
 		if (title || description)
 			items.push({
 				title,
 				description,
 				link: absolute(field(rules.link), base),
+				...(date ? { date } : {}),
+				...(author ? { author } : {}),
 				image: absolute(field(rules.image), base),
 			});
 	}
@@ -115,13 +129,14 @@ function visual({ page, list, rules, field, blank }: Visual): Outline {
 	const items = blank ? [] : select(d, list);
 	const hits = new Set<Node>();
 	let total = 0;
-	if (field && !items.length) select(d, rules[field]);
+	if (field && rules[field] && !items.length) select(d, rules[field]);
 	for (const item of items.slice(0, 100)) {
 		if (item?.nodeType !== 1) throw new Error();
 		if (!field) {
 			hits.add(item);
 			continue;
 		}
+		if (!rules[field]) continue;
 		const copy = isolate(d, item);
 		const first = select(copy, rules[field])[0];
 		if (!first) continue;
