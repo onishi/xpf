@@ -27,7 +27,7 @@
 		"build": "tsc && vite build",
 		"typecheck": "tsc --noEmit",
 		"lint": "biome lint src tests/*.ts",
-		"test": "tsc && node --test build/tests/*.js",
+		"test": "tsc && node --test --test-concurrency=1 build/tests/*.js",
 		"start": "node build/src/server.js"
 	}
 }
