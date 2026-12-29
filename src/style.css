@@ -75,3 +75,58 @@ article {
 		grid-template-columns: 1fr;
 	}
 }
+select {
+	font: inherit;
+	padding: 0.5rem;
+	border: 1px solid #afc3bc;
+	border-radius: 8px;
+	background: white;
+	color: inherit;
+}
+.tools {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.6rem;
+	align-items: center;
+	margin-top: 1rem;
+}
+.tools button,
+.tree button {
+	margin: 0;
+}
+.tree {
+	max-height: 45vh;
+	overflow: auto;
+	border: 1px solid #afc3bc;
+	border-radius: 8px;
+}
+.tree button {
+	display: block;
+	text-align: left;
+	width: 100%;
+	background: #f3f6f4;
+	color: #153831;
+	border: 0;
+	border-radius: 0;
+	border-bottom: 1px solid #d7e2de;
+	overflow-wrap: anywhere;
+}
+.tree button[aria-disabled="true"] {
+	color: #626c68;
+	cursor: default;
+}
+.tree button[aria-pressed="true"] {
+	background: #086450;
+	color: white;
+}
+.tree button:hover {
+	box-shadow: inset 4px 0 #bc7324;
+}
+:focus-visible {
+	outline: 3px solid #bd6416;
+	outline-offset: -3px;
+}
+
+header select {
+	float: right;
+}

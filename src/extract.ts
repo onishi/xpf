@@ -1,3 +1,5 @@
+import type { Visual } from "./core.js";
+import type { Outline, Row } from "./outline.js";
 import { JSDOM } from "jsdom";
 import sniff from "html-encoding-sniffer";
 import type { Job, Feed, Inspection, Matches } from "./core.js";
@@ -108,9 +110,87 @@ export function extract({ page, rules, list }: Job): Feed {
 	}
 	return { title: d.title.slice(0, 512) || page.url, url: page.url, items };
 }
-process.once("message", (job: Job | Inspection) => {
+function visual({ page, list, rules, field, blank }: Visual): Outline {
+	const { d } = parsePage(page);
+	const items = blank ? [] : select(d, list);
+	const hits = new Set<Node>();
+	let total = 0;
+	if (field && !items.length) select(d, rules[field]);
+	for (const item of items.slice(0, 100)) {
+		if (item?.nodeType !== 1) throw new Error();
+		if (!field) {
+			hits.add(item);
+			continue;
+		}
+		const copy = isolate(d, item);
+		const first = select(copy, rules[field])[0];
+		if (!first) continue;
+		// Walk the clone's child indexes back into the original tree.
+		let n = first.nodeType === 2 ? (first as Attr).ownerElement : first;
+		const path: number[] = [];
+		while (n && n !== copy.documentElement) {
+			if (!n.parentNode) throw new Error();
+			path.push(Array.prototype.indexOf.call(n.parentNode.childNodes, n));
+			n = n.parentNode;
+		}
+		let original = item;
+		for (const index of path.reverse()) original = original.childNodes[index];
+		hits.add(
+			original.nodeType === 1 ? original : (original.parentNode ?? original),
+		);
+		total++;
+	}
+	if (!field) total = items.length;
+	const rows: Row[] = [];
+	let truncated = items.length > 100;
+	const ids = new Map<Element, number>();
+	const elements = d.querySelectorAll("*");
+	for (let id = 0; id < elements.length; id++) {
+		const el = elements[id];
+		if (el.matches("script,style,meta,link,base,head,title,noscript")) continue;
+		if (rows.length >= 300) {
+			truncated = true;
+			break;
+		}
+		ids.set(el, id);
+		const token =
+			Array.from(el.classList).find((c) => /^[a-zA-Z_][\w-]{0,47}$/.test(c)) ||
+			"";
+		const label =
+			Array.from(el.childNodes)
+				.filter((n) => n.nodeType === 3)
+				.map((n) => n.textContent)
+				.join(" ")
+				.trim() ||
+			el.getAttribute("alt") ||
+			"";
+		if (label.length > 96 || el.localName.length > 48) truncated = true;
+		rows.push({
+			id,
+			parent: ids.get(el.parentElement as Element) ?? -1,
+			tag: el.localName.slice(0, 48),
+			token,
+			label: label.slice(0, 96),
+			hit: hits.has(el),
+			href: el.hasAttribute("href"),
+			src: el.hasAttribute("src"),
+		});
+	}
+	return {
+		rows,
+		total,
+		truncated: truncated || hits.size > rows.filter((r) => r.hit).length,
+	};
+}
+process.once("message", (job: Job | Inspection | Visual) => {
 	try {
-		process.send?.("mode" in job ? inspect(job) : extract(job));
+		process.send?.(
+			"blank" in job
+				? visual(job)
+				: "mode" in job
+					? inspect(job)
+					: extract(job),
+		);
 	} catch {
 		process.send?.(null);
 	}

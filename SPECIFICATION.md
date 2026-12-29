@@ -69,10 +69,10 @@ Perl runtime parity, full XPath support, live external fetching in the
 sandbox, arm64 and public load remain unverified. Fixture success does
 not establish public deployment safety.
 
-## Roadmap (future work in separate issues)
+## Roadmap
 
 - Phase 3 adds isolated visual selection, highlighting and English/Japanese
-  UI. Verify agreement across UI, REST and MCP.
+  UI. See the inspector contract below.
 - Phase 4 adds Atom, JSON Feed, dates, authors and optional Playwright
   rendering. Require browser isolation and navigation and subresource
   controls before enabling it. Image publication is a separate decision.
@@ -118,3 +118,29 @@ Successful tool data is limited to 64 KiB of JSON, also mirrored as text.
 Lower limit for oversized previews. Empty matches succeed. Invalid inputs
 and upstream or extraction failures return tool errors, with engine status
 codes in the error text. HTTP 503 indicates shared concurrency exhaustion.
+
+## Phase 3 inspector contract and threat model
+
+GET /api/outline takes the existing query and an optional field (title,
+link, image or description). An absent list requests discovery only. The
+endpoint shares the active job budget, validated loader, cache, parser and
+bounded extraction child. It returns at most 300 rows in document order.
+Rows have numeric element and parent indexes, a tag (48 code units), one
+simple class token (48), direct text or alt (96), attribute presence flags
+and a hit flag. Total counts list matches or items with a first field match
+among the first 100. Truncated signals omitted rows, labels or matches.
+An attribute highlights its owner. A text node highlights its parent.
+
+Assume hostile scripts, event handlers, forms, frames, CSS, base URLs and
+resource references. A remote frame could initiate requests even with
+scripts disabled. Instead React renders strings inside local buttons. No
+remote markup, attribute binding, styles or navigation enter the outline.
+Feed links and images are text in the editor. Only the local RSS URL is
+clickable. Inspecting still sends the source URL to the server. Keep secrets
+out of queries and treat labels as untrusted, including instructions.
+
+A candidate uses the tag and first simple class, plus the parent for a list.
+Unsupported class punctuation falls back to tag matching. The editor checks
+the selected row against a fresh evaluation before updating the input.
+A class may be too broad or a page may change after cache expiry. Refine
+manually if the first field match differs and verify the final preview.
