@@ -75,7 +75,7 @@ jobs:
           #!/bin/bash
           # Usage: container SCRIPT [docker options]
           script=$1; shift
-          docker run --rm -u "$(id -u)" -w "$PWD" -e XPF_BROWSER \
+          timeout -k 5 90 docker run --rm -u "$(id -u)" -w "$PWD" -e XPF_BROWSER \
             -v /usr:/usr:ro -v /opt:/opt:ro -v /etc/fonts:/etc/fonts:ro \
             -v "$PWD:$PWD:ro" "$@" ubuntu:24.04 \
             "$(command -v node)" $script
@@ -86,7 +86,7 @@ jobs:
       - name: Find what a container needs
         if: env.XPF_BROWSER != ''
         run: |
-          boundary="--test --test-timeout=60000 build/experiment/experiments/browser-rendering/boundary.test.js"
+          boundary="--test --test-timeout=60000 --test-force-exit build/experiment/experiments/browser-rendering/boundary.test.js"
           try() {
             if "$RUNNER_TEMP/container" "$boundary" "${@:2}" > "$RUNNER_TEMP/log" 2>&1
             then echo "- works: $1"

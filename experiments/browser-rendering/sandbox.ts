@@ -206,6 +206,8 @@ export type Sandbox = {
 		pids: number;
 		oom: boolean;
 	} | null>;
+	/** Resolves when the program has ended, also if it already had. */
+	closed: Promise<void>;
 	stop: () => Promise<void>;
 };
 
@@ -369,6 +371,7 @@ export async function startSandbox(options: SandboxOptions): Promise<Sandbox> {
 			stderr: () => log,
 			cgroup,
 			usage,
+			closed,
 			stop,
 		};
 	} catch (error) {
