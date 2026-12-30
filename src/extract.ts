@@ -4,11 +4,68 @@ import type { Outline, Row } from "./outline.js";
 import { JSDOM } from "jsdom";
 import sniff from "html-encoding-sniffer";
 import type { Job, Feed, Inspection, Matches } from "./core.js";
-function select(d: Document, rule: string) {
-	if (!/^(\/|id\()/.test(rule))
-		return Array.from<Node>(d.querySelectorAll(rule));
+function evaluate(d: Document, rule: string) {
+	if (!/^(\/|id\()/.test(rule)) return legacyCss(d, rule);
 	const r = d.evaluate(rule, d, null, 7, null);
 	return Array.from({ length: r.snapshotLength }, (_, i) => r.snapshotItem(i));
+}
+// The original converted CSS to XPath and accepted a few forms that are not
+// valid CSS. Only rules that the CSS engine rejects are rewritten here.
+function legacyCss(d: Document, rule: string) {
+	try {
+		return Array.from<Node>(d.querySelectorAll(rule));
+	} catch (error) {
+		const marks: [string, string][] = [];
+		const css = rule.replace(
+			/\[\s*([-\w]+)\s*!=\s*("[^"]*"|'[^']*'|[-\w]+)\s*\]|:contains\(\s*("[^"]*"|'[^']*')\s*\)|"[^"]*"|'[^']*'|([.#])(\d[-\w]*)|:selected\b/g,
+			(all, attribute, value, text, kind, name) => {
+				if (attribute) return `[${attribute}]:not([${attribute}=${value}])`;
+				if (kind) return kind === "." ? `[class~="${name}"]` : `[id="${name}"]`;
+				if (all === ":selected") return "[selected]";
+				if (!text) return all;
+				const mark = `data-xpf-contains-${marks.length}`;
+				marks.push([mark, text.slice(1, -1)]);
+				return `[${mark}]`;
+			},
+		);
+		if (css === rule) throw error;
+		const all = marks.length ? Array.from(d.querySelectorAll("*")) : [];
+		try {
+			// Like the original, :contains() looks only at an element's own text.
+			for (const [mark, text] of marks)
+				for (const el of all)
+					if (
+						Array.from(el.childNodes).some(
+							(n) => n.nodeType === 3 && n.textContent?.includes(text),
+						)
+					)
+						el.setAttribute(mark, "");
+			return Array.from<Node>(d.querySelectorAll(css));
+		} finally {
+			for (const [mark] of marks)
+				for (const el of all) el.removeAttribute(mark);
+		}
+	}
+}
+// HTML parsers add the tbody that a page omits, but the original kept rows
+// directly under the table. Retry an unmatched row rule without plain tbodies,
+// then put them back so that results still belong to the parsed page.
+function select(d: Document, rule: string) {
+	const nodes = evaluate(d, rule);
+	if (nodes.length || !/\btr\b/i.test(rule)) return nodes;
+	const moved = Array.from(d.querySelectorAll("table > tbody"))
+		.filter((body) => !body.attributes.length && body.firstChild)
+		.map((body) => ({ body, children: Array.from(body.childNodes) }));
+	if (!moved.length) return nodes;
+	for (const { body, children } of moved) body.replaceWith(...children);
+	try {
+		return evaluate(d, rule);
+	} finally {
+		for (const { body, children } of moved) {
+			children[0].before(body);
+			body.append(...children);
+		}
+	}
 }
 function fieldText(node: Node | null | undefined) {
 	if (node?.nodeType !== 1) return node?.textContent ?? "";
