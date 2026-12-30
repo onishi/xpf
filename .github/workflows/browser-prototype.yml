@@ -1,0 +1,78 @@
+name: Browser prototype
+# An experiment for docs/browser-rendering.md. It is not part of the product and
+# runs only when the experiment changes.
+on:
+  push:
+    paths:
+      - experiments/browser-rendering/**
+      - .github/workflows/browser-prototype.yml
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The arm64 runner has no preinstalled Chrome, so only the checks that
+        # need no browser run there.
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx tsc -p experiments/browser-rendering
+      - run: npx biome lint experiments
+      - name: Find the browser and bubblewrap
+        run: |
+          command -v bwrap || { sudo apt-get update -q; sudo apt-get install -y -q bubblewrap; }
+          bwrap --version
+          browser=/opt/google/chrome/chrome
+          if [ -x "$browser" ]; then
+            "$browser" --version
+            echo "XPF_BROWSER=$browser" >> "$GITHUB_ENV"
+          fi
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+      - name: Refuse to run while the host forbids user namespaces
+        if: env.XPF_BROWSER != ''
+        run: node build/experiment/experiments/browser-rendering/refuses.js
+      - name: Allow user namespaces and delegate cgroups
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo bash -c '
+            set -e
+            cd /sys/fs/cgroup
+            echo "+memory +cpu +pids" > cgroup.subtree_control
+            for name in xpf hosted; do
+              mkdir -p $name/server
+              echo "+memory +cpu +pids" > $name/cgroup.subtree_control
+            done
+            # The limits of the hosted service.
+            echo $((384 * 1024 * 1024)) > hosted/memory.max
+            echo 0 > hosted/memory.swap.max
+            echo "50000 100000" > hosted/cpu.max
+            echo 64 > hosted/pids.max
+            chown -R '"$(id -u)"' xpf hosted'
+          cat > "$RUNNER_TEMP/inside" <<'EOF'
+          #!/bin/bash
+          # Runs a command as this user inside one of the delegated cgroups.
+          sudo sh -c "echo $$ > /sys/fs/cgroup/$1/server/cgroup.procs"
+          export XPF_CGROUP=/sys/fs/cgroup/$1
+          shift
+          exec "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/inside"
+      - name: Boundary checks
+        run: '"$RUNNER_TEMP/inside" xpf node --test build/experiment/experiments/browser-rendering/boundary.test.js'
+      - name: Browser checks
+        if: env.XPF_BROWSER != ''
+        run: '"$RUNNER_TEMP/inside" xpf node --test build/experiment/experiments/browser-rendering/browser.test.js'
+      - name: Measurements
+        if: env.XPF_BROWSER != '' && !cancelled()
+        run: |
+          measure=build/experiment/experiments/browser-rendering/measure.js
+          "$RUNNER_TEMP/inside" xpf node $measure "Without extra limits" | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/inside" hosted node $measure "Inside 384 MiB, half a CPU and 64 tasks" | tee -a "$GITHUB_STEP_SUMMARY"
