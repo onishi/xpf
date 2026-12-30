@@ -288,7 +288,10 @@ async function visit(
 						end(new Failure("Render limit reached: windows", 422));
 					return;
 				}
-				prepare(session, ["iframe", "page"].includes(info.type)).then(() =>
+				const frame = ["iframe", "page"].includes(info.type);
+				const prepared = prepare(session, frame);
+				// A worker answers some commands only once it runs.
+				(frame ? prepared : Promise.resolve()).then(() =>
 					protocol.send("Runtime.runIfWaitingForDebugger", {}, session),
 				);
 				return;
