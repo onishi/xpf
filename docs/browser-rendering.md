@@ -1,6 +1,6 @@
 # Browser rendering: safety design
 
-**Status: proposal. Nothing here is implemented, and `render` is still rejected.** The prototype checks below have not been run. The maintainer decides whether to build it and whether the hosted service ever offers it.
+**Status: proposal. Nothing here is part of the product, and `render` is still rejected.** A [prototype](../experiments/browser-rendering/README.md) passed the checks below, with the [results and limits](#prototype-results) listed there. On 2026-12-30 the maintainer decided to wait until a feed needs it.
 
 Some pages fill in their articles with JavaScript, so the HTML that XPathFeed fetches has nothing to extract. A browser can read them, but it also runs code chosen by a stranger, inside the server's network. This document describes how to do that without weakening the protections of the static fetcher.
 
@@ -55,11 +55,11 @@ A flag can be missed and a compromised browser can ignore it. The boundary there
 
 | Environment | Boundary |
 |---|---|
-| Container | The browser starts in its own network namespace with only loopback. A small bridge there forwards to the proxy over a Unix socket |
+| Container | The browser starts in its own network namespace with only loopback. The proxy accepts connections on a socket that was opened there and handed out, so no bridge stays inside |
 | systemd host | The same namespace, or a dedicated user whose traffic the firewall limits to the proxy |
 | Neither is possible | Rendering stays off |
 
-Creating the namespaces, and Chromium's own sandbox, both need user namespaces. Default container profiles may block them, so the image would come with a seccomp profile to pass to Docker, [as Playwright recommends for untrusted sites](https://github.com/microsoft/playwright/blob/ff0d6971517fd29531f2e34033c12aa9bf650e69/docs/docker/README.md). Adding `SYS_ADMIN` or running with `--no-sandbox` is not an acceptable substitute.
+Creating the namespaces, and Chromium's own sandbox, both need user namespaces. Docker's defaults block them, and a seccomp profile alone, [as Playwright recommends for untrusted sites](https://github.com/microsoft/playwright/blob/ff0d6971517fd29531f2e34033c12aa9bf650e69/docs/docker/README.md), [was not enough](#containers-are-the-weak-point) in the prototype. Adding `SYS_ADMIN` or running with `--no-sandbox` is not an acceptable substitute.
 
 ### Files, sockets and processes
 
@@ -68,7 +68,7 @@ A network namespace alone is not enough. It separates network interfaces and abs
 | Resource | What the browser sees |
 |---|---|
 | Files | A new root with only the browser, its libraries, fonts and certificates, all read-only, and an empty size-limited temporary directory for the profile |
-| Unix sockets | None from the host. The bridge opens the proxy's socket before the browser starts and passes on the connection, so its path is not visible in the browser's root |
+| Unix sockets | None from the host, and no path to the proxy. The proxy listens on loopback inside the namespace |
 | Processes | Only its own. `/proc` shows nothing of the server |
 | Shared memory and other IPC | Its own, with a size limit. Docker's `--ipc=host` is not used |
 | Devices | The minimum, such as `null` and `urandom` |
@@ -118,7 +118,7 @@ What remains: a page can send any request to a public HTTPS site through the ser
 ## Packaging
 
 - The default image stays small and has no browser.
-- A second image adds Chromium, the seccomp profile and `RENDER=1`. Browser updates mean rebuilding this image often, so whether images are published affects how useful it is.
+- A second image adds Chromium and `RENDER=1`. How it gets its namespaces in Docker is [still open](#containers-are-the-weak-point). Browser updates mean rebuilding this image often, so whether images are published affects how useful it is.
 - Playwright is Apache-2.0. Confirm the Chromium notices before distributing an image.
 
 ## Limits
@@ -129,18 +129,18 @@ These values are only for the prototype. Set the real ones after measuring peak 
 |---|---|
 | Renders at once | 1 |
 | Whole render | 20 seconds |
-| Quiet time that ends a render | 1 second without requests |
+| Quiet time that ends a render | 1 second without requests, at most 5 seconds after the page has loaded |
 | Connections / hosts per render | 60 / 20 |
 | Bytes received per render | 10 MiB |
 | Bytes sent per render, all tunnels together | 256 KiB |
 | Rate per render, each direction | 2 MiB/s received, 64 KiB/s sent |
 | HTML passed on | 1 MiB, as for static pages |
 
-Memory is not known yet. The hosted service runs in a 384 MiB cgroup on a 1 GiB host, and one extraction child may already use 128 MiB there. Do not assume that a browser fits.
+The hosted service runs in a 384 MiB cgroup with 64 tasks on a 1 GiB host, and one extraction child may already use 128 MiB there. A browser [does not fit](#cost).
 
 ## Prototype checks
 
-Before the implementation is approved, a throwaway prototype has to show all of these on Linux with local test servers:
+Before the implementation is approved, a prototype has to show all of these on Linux with local test servers:
 
 1. A page whose articles are added by a script yields the same items as its static equivalent.
 2. A listener on loopback, one on a private address, one on the host's own public address and one posing as a metadata service receive **no** connection from: navigation, redirect, frame, image, script, `fetch()`, form, WebSocket, WebRTC, service worker, and a host name that resolves to them.
@@ -154,10 +154,62 @@ Before the implementation is approved, a throwaway prototype has to show all of 
 
 Record peak memory, CPU time and duration for a small page and a large one, once without limits and once inside the cgroup of the intended deployment. All checks except the measurements become automated tests if the feature is built.
 
+## Prototype results
+
+Run on 2026-12-30 on GitHub's Ubuntu 24.04 x64 runner with Google Chrome 158 and bubblewrap 0.9. The checks that need no browser also passed on arm64.
+
+| Check | Result |
+|---|---|
+| 1. Same items as the static page | Passed over HTTP and HTTPS |
+| 2. Nothing reaches internal addresses | Passed for 15 ways to send a request, plus navigation, redirects and WebRTC. The metadata and private addresses were never dialed |
+| 3. The same without the browser's flags | Passed. With the network namespace removed as a control, the same page reached the traps in all 15 ways and over UDP |
+| 4. Files, sockets, processes and IPC | Passed with a probe in place of the browser |
+| 5. A name that changes its answer | Passed at the proxy |
+| 6. Endless HTTPS transfers | Passed. Cut off at 10 MiB received and 256 KiB sent, within the rates |
+| 7. Loops, memory and windows | Passed. Static feeds kept answering within about 0.6 seconds |
+| 8. Nothing left behind | Passed after success, failure and timeout, and when the server itself was killed |
+| 9. Fail closed | Passed for each missing part, for a host that forbids user namespaces, and for Docker's defaults |
+
+### Cost
+
+Three runs each. "Large" is an 800 KiB page with 2,800 items.
+
+| Condition | Page | Time | CPU | Peak memory | Tasks |
+|---|---|---|---|---|---|
+| No tight limits | small | 1.4 s | 0.8 s | 180 MiB | about 157 |
+| No tight limits | large | 1.8 s | 1.0 s | 245 MiB | about 157 |
+| 384 MiB, half a CPU | small | 2.9 s | 0.8 s | 180 MiB | about 157 |
+| 384 MiB, half a CPU | large | 3.4 s | 1.0 s | 246 MiB | about 157 |
+| The same with 64 tasks, as hosted | any | – | – | – | **The browser does not start** |
+
+These are test pages without images, ads or trackers. Real pages need more. The numbers do not include the server and the extraction child, which share the hosted service's 384 MiB.
+
+### What the prototype changed
+
+- **No bridge.** A helper opens the listening socket inside the namespace, passes it to the proxy and exits.
+- **A dead server must not start a browser.** bubblewrap also continues when the pipe that holds it back closes. The prototype sends the seccomp filter last, and bubblewrap refuses to run without it.
+- **Clean up at the start.** A killed server can't remove its empty cgroups, so the next render does.
+- **Pages that never go quiet** are read 5 seconds after they load. Otherwise long polling would always end in a timeout.
+
+### Containers are the weak point
+
+Docker's defaults block the namespaces. On the Ubuntu runner, the boundary worked in a container only with `seccomp=unconfined`, `apparmor=unconfined` **and** `systempaths=unconfined` together. That protects the server from the browser by removing protections around the server. A narrower seccomp profile could replace the first. AppArmor would need its own profile, loaded on the host by an administrator. This contradicts the plan of one image with one profile to pass.
+
+A separate browser container on an internal network might avoid this. It has not been tried.
+
+### Not tested
+
+- Playwright. The prototype speaks the DevTools protocol directly, which is enough for these pages.
+- Chrome itself inside a container, and any browser on arm64
+- The hosted server, live sites, and pages with ads and trackers
+- A real browser exploit. The probe shows what one could reach after leaving Chromium's own sandbox, not that the kernel has no flaws.
+
 ## Decisions for the maintainer
 
-1. Build it at all? It adds a browser to maintain and a larger attack surface.
-2. Is a separate image acceptable? The recommendation is yes.
+The first is made. The others apply only if a feed needs rendering later.
+
+1. Build it at all? It adds a browser to maintain and a larger attack surface. **Decided on 2026-12-30: wait until there is a feed that needs it.** The boundary holds on a Linux host, but Docker is the main way to run XPathFeed and has no good answer yet.
+2. Is a separate image acceptable? The recommendation is yes, but settle the container question first.
 3. Should the hosted service offer it? The recommendation is no, even after the prototype passes. It fits a separate instance that its owner turns on.
 
-Accepting this document does not approve the implementation. That decision comes after the prototype checks and measurements.
+Accepting this document does not approve the implementation. That decision comes when a feed needs it.

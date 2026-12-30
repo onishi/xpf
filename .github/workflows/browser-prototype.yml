@@ -1,0 +1,114 @@
+name: Browser prototype
+# An experiment for docs/browser-rendering.md. It is not part of the product and
+# runs only when the experiment changes.
+on:
+  push:
+    paths:
+      - experiments/browser-rendering/**
+      - .github/workflows/browser-prototype.yml
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The arm64 runner has no preinstalled Chrome, so only the checks that
+        # need no browser run there.
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx tsc -p experiments/browser-rendering
+      - run: npx biome lint experiments
+      - name: Find the browser and bubblewrap
+        run: |
+          command -v bwrap || { sudo apt-get update -q; sudo apt-get install -y -q bubblewrap; }
+          bwrap --version
+          browser=/opt/google/chrome/chrome
+          if [ -x "$browser" ]; then
+            "$browser" --version
+            echo "XPF_BROWSER=$browser" >> "$GITHUB_ENV"
+          fi
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+      - name: Refuse to run while the host forbids user namespaces
+        if: env.XPF_BROWSER != ''
+        run: node build/experiment/experiments/browser-rendering/refuses.js
+      - name: Allow user namespaces and delegate cgroups
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo bash -c '
+            set -e
+            cd /sys/fs/cgroup
+            echo "+memory +cpu +pids" > cgroup.subtree_control
+            for name in xpf hosted tasks; do
+              mkdir -p $name/server
+              echo "+memory +cpu +pids" > $name/cgroup.subtree_control
+            done
+            # The limits of the hosted service, and the same with more tasks.
+            for name in hosted tasks; do
+              echo $((384 * 1024 * 1024)) > $name/memory.max
+              echo 0 > $name/memory.swap.max
+              echo "50000 100000" > $name/cpu.max
+            done
+            echo 64 > hosted/pids.max
+            chown -R '"$(id -u)"' xpf hosted tasks'
+          cat > "$RUNNER_TEMP/inside" <<'EOF'
+          #!/bin/bash
+          # Runs a command as this user inside one of the delegated cgroups.
+          sudo sh -c "echo $$ > /sys/fs/cgroup/$1/server/cgroup.procs"
+          export XPF_CGROUP=/sys/fs/cgroup/$1
+          shift
+          exec "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/inside"
+      - name: Refuse to run in a container with Docker's defaults
+        if: env.XPF_BROWSER != ''
+        run: |
+          # The host's own files stand in for an image with a browser.
+          cat > "$RUNNER_TEMP/container" <<'EOF'
+          #!/bin/bash
+          # Usage: container SCRIPT [docker options]
+          script=$1; shift
+          docker run --rm -u "$(id -u)" -w "$PWD" -e XPF_BROWSER \
+            -v /usr:/usr:ro -v /opt:/opt:ro -v /etc/fonts:/etc/fonts:ro \
+            -v "$PWD:$PWD:ro" "$@" ubuntu:24.04 \
+            "$(command -v node)" $script
+          EOF
+          chmod +x "$RUNNER_TEMP/container"
+          docker pull -q ubuntu:24.04
+          "$RUNNER_TEMP/container" build/experiment/experiments/browser-rendering/refuses.js
+      - name: Find what a container needs
+        if: env.XPF_BROWSER != ''
+        run: |
+          boundary="--test --test-timeout=60000 build/experiment/experiments/browser-rendering/boundary.test.js"
+          try() {
+            if "$RUNNER_TEMP/container" "$boundary" "${@:2}" > "$RUNNER_TEMP/log" 2>&1
+            then echo "- works: $1"
+            else echo "- fails: $1 ($(grep -m1 -o 'bwrap: .*' "$RUNNER_TEMP/log" | cut -c1-120))"
+            fi | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          s="--security-opt seccomp=unconfined"
+          a="--security-opt apparmor=unconfined"
+          p="--security-opt systempaths=unconfined"
+          try "no seccomp profile" $s
+          try "no seccomp or AppArmor profile" $s $a
+          try "no seccomp or AppArmor profile, unmasked /proc" $s $a $p
+          try "no seccomp profile, unmasked /proc" $s $p
+      - name: Boundary checks
+        run: '"$RUNNER_TEMP/inside" xpf node --test --test-timeout=120000 build/experiment/experiments/browser-rendering/boundary.test.js'
+      - name: Browser checks
+        if: env.XPF_BROWSER != ''
+        run: '"$RUNNER_TEMP/inside" xpf node --test --test-timeout=120000 build/experiment/experiments/browser-rendering/browser.test.js'
+      - name: Measurements
+        if: env.XPF_BROWSER != '' && !cancelled()
+        run: |
+          measure=build/experiment/experiments/browser-rendering/measure.js
+          "$RUNNER_TEMP/inside" xpf node $measure "Without extra limits" | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/inside" hosted node $measure "Inside 384 MiB, half a CPU and 64 tasks" | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/inside" tasks node $measure "Inside 384 MiB and half a CPU, any number of tasks" | tee -a "$GITHUB_STEP_SUMMARY"
