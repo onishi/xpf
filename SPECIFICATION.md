@@ -234,6 +234,6 @@ Perl runtime parity, full XPath support, live external fetching in the sandbox a
 | 2 | MCP over Streamable HTTP | Done |
 | 3 | Visual selection, highlighting and an English/Japanese UI | Done |
 | 4 | Atom, JSON Feed, dates and authors for static pages | Implemented, not verified on the hosted service |
-| 4 | Playwright rendering for dynamic pages | Deferred |
+| 4 | Playwright rendering for dynamic pages | Deferred. See the [safety design](docs/browser-rendering.md) |
 
 Dynamic rendering requires browser isolation, and navigation and subresource controls, before it can be enabled. Image publication is a separate decision.
