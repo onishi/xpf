@@ -46,16 +46,18 @@ jobs:
             set -e
             cd /sys/fs/cgroup
             echo "+memory +cpu +pids" > cgroup.subtree_control
-            for name in xpf hosted; do
+            for name in xpf hosted tasks; do
               mkdir -p $name/server
               echo "+memory +cpu +pids" > $name/cgroup.subtree_control
             done
-            # The limits of the hosted service.
-            echo $((384 * 1024 * 1024)) > hosted/memory.max
-            echo 0 > hosted/memory.swap.max
-            echo "50000 100000" > hosted/cpu.max
+            # The limits of the hosted service, and the same with more tasks.
+            for name in hosted tasks; do
+              echo $((384 * 1024 * 1024)) > $name/memory.max
+              echo 0 > $name/memory.swap.max
+              echo "50000 100000" > $name/cpu.max
+            done
             echo 64 > hosted/pids.max
-            chown -R '"$(id -u)"' xpf hosted'
+            chown -R '"$(id -u)"' xpf hosted tasks'
           cat > "$RUNNER_TEMP/inside" <<'EOF'
           #!/bin/bash
           # Runs a command as this user inside one of the delegated cgroups.
@@ -76,3 +78,4 @@ jobs:
           measure=build/experiment/experiments/browser-rendering/measure.js
           "$RUNNER_TEMP/inside" xpf node $measure "Without extra limits" | tee -a "$GITHUB_STEP_SUMMARY"
           "$RUNNER_TEMP/inside" hosted node $measure "Inside 384 MiB, half a CPU and 64 tasks" | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/inside" tasks node $measure "Inside 384 MiB and half a CPU, any number of tasks" | tee -a "$GITHUB_STEP_SUMMARY"

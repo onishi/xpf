@@ -19,10 +19,12 @@ import { app } from "../../src/app.js";
 import { Failure } from "../../src/http.js";
 import { descendants } from "./processes.js";
 import { LIMITS, type RenderOptions, render } from "./render.js";
+import { seccompFilter } from "./sandbox.js";
 
 const browser = process.env.XPF_BROWSER ?? "";
 const cgroup = process.env.XPF_CGROUP ?? null;
 const options = { skip: browser ? false : "XPF_BROWSER is not set" };
+const CHROOT = process.arch === "arm64" ? 51 : 161;
 const PUBLIC = "93.184.216.34";
 const external = Object.values(os.networkInterfaces())
 	.flat()
@@ -125,8 +127,33 @@ const leftovers = () => ({
 		? readdirSync(cgroup).filter((name) => name.startsWith("render-"))
 		: [],
 });
-const clean = (what: string) =>
-	assert.deepEqual(leftovers(), { processes: [], cgroups: [] }, what);
+const describe = (pid: number | string) => {
+	const read = (name: string) => {
+		try {
+			return readFileSync(`/proc/${pid}/${name}`, "utf8");
+		} catch {
+			return "";
+		}
+	};
+	const state = /State:\s+(.*)/.exec(read("status"))?.[1];
+	const command = read("cmdline").replaceAll("\0", " ").slice(0, 120);
+	return `${pid} ${state} ${read("wchan")} ${command}`;
+};
+const clean = (what: string) => {
+	const left = leftovers();
+	for (const pid of left.processes) console.error("left:", describe(pid));
+	for (const name of left.cgroups)
+		for (const file of ["cgroup.procs", "cgroup.events", "cgroup.stat"])
+			console.error(
+				`left: ${name} ${file}`,
+				readFileSync(`${cgroup}/${name}/${file}`, "utf8")
+					.trim()
+					.split("\n")
+					.map((line) => (/^\d+$/.test(line) ? describe(line) : line))
+					.join("; "),
+			);
+	assert.deepEqual(left, { processes: [], cgroups: [] }, what);
+};
 const fails = (status: number, pattern: RegExp) => (error: unknown) => {
 	assert.ok(error instanceof Failure, String(error));
 	assert.match(error.message, pattern);
@@ -215,11 +242,12 @@ test("renderers keep Chromium's own sandbox", options, async () => {
 		assert.ok(Number(state.seccomp) >= 2, JSON.stringify(state));
 		assert.notEqual(state.userns, outer);
 	}
-	// Without user namespaces inside, the browser must refuse to run at all.
+	// Chromium drops its view of files with chroot(). If its sandbox can't be
+	// completed, the browser must not go on without it.
 	await assert.rejects(
 		render("https://news.example/slow/", {
 			...base,
-			extraArgs: ["--disable-userns"],
+			seccomp: seccompFilter(process.arch, [CHROOT]),
 		}),
 		fails(502, /sandbox|namespace|Browser ended/i),
 	);
@@ -323,6 +351,9 @@ test(
 			...base,
 			limits: { connections: 1000, hosts: 1000 },
 			timeout: 40000,
+			// The page itself waits longer than the usual second of quiet.
+			quiet: 3000,
+			settle: 20000,
 		};
 		const bypass = [
 			"--proxy-server=http://127.0.0.1:3128",
@@ -416,11 +447,11 @@ test(
 		);
 		html(
 			"/upload/",
-			'<ul><li>a</ul><script>fetch("/sink", { method: "POST", body: new Uint8Array(5e6) })</script>',
+			'<ul><li>a</ul><script>fetch("/sink", { method: "POST", body: new Uint8Array(5e5) })</script>',
 		);
 		let started = performance.now();
 		await assert.rejects(
-			render("https://news.example/download/", base),
+			render("https://news.example/download/", { ...base, settle: 20000 }),
 			fails(422, /received bytes/),
 		);
 		assert.ok(
@@ -430,7 +461,7 @@ test(
 		site.sent = 0;
 		started = performance.now();
 		await assert.rejects(
-			render("https://news.example/upload/", base),
+			render("https://news.example/upload/", { ...base, settle: 20000 }),
 			fails(422, /sent bytes/),
 		);
 		assert.ok(
