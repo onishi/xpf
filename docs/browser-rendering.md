@@ -1,0 +1,138 @@
+# Browser rendering: safety design
+
+**Status: proposal. Nothing here is implemented, and `render` is still rejected.** The prototype checks below have not been run. The maintainer decides whether to build it and whether the hosted service ever offers it.
+
+Some pages fill in their articles with JavaScript, so the HTML that XPathFeed fetches has nothing to extract. A browser can read them, but it also runs code chosen by a stranger, inside the server's network. This document describes how to do that without weakening the protections of the static fetcher.
+
+## Summary
+
+- Rendering is off by default, needs its own image, and runs only when a feed URL asks for it with `render=browser`.
+- The browser has **no network route except a filtering proxy** in the server. The proxy applies the same address checks as [http.ts](../src/http.ts).
+- The operating system enforces that route. Browser flags and request interception are a second layer, not the boundary.
+- The server proves the isolation with a self-test at startup. If the test fails, rendering stays off and static feeds keep working.
+- The browser only produces HTML. The existing extraction child reads it, so rules behave the same in every mode.
+- Recommendation: keep rendering off on the hosted service.
+
+## Out of scope
+
+- Sign-in, CAPTCHAs and any way around access controls
+- Clicking, scrolling or scripts supplied by the feed author
+- Switching to the browser automatically when a static page has no matches
+- A required external browser or fetch service
+
+## How a render would work
+
+```mermaid
+flowchart LR
+    A["Feed URL<br>render=browser"] --> B["Validate rules and URL"]
+    B --> C["Browser<br>own user, sandbox,<br>no direct network"]
+    C -->|"only route"| D["Filtering proxy<br>check address, pin, count"]
+    D --> E["Public site"]
+    C -->|"HTML, up to 1 MiB"| F["extract.ts<br>existing child"]
+```
+
+1. Validate the rules and the page URL exactly as for a static feed.
+2. Allow one render at a time. Others get 503 instead of waiting in a queue.
+3. Start a new browser with an empty profile. Do not reuse it for another page, so nothing carries over between feeds.
+4. Open the page through the proxy. Stop when the page is quiet or the time limit is reached.
+5. Read the document as HTML, check its size and final URL, and kill the whole browser process group.
+6. Pass the HTML to the extraction child. Cache it under the URL **and** the render mode.
+
+### The filtering proxy
+
+A small HTTP proxy in the server process, reachable only by the browser:
+
+- **Plain HTTP requests** go through the same `target()`, `resolve()` and pinned `request()` checks as static fetches.
+- **`CONNECT` for HTTPS** is allowed for port 443 only. The proxy resolves the name once, rejects the request if any answer is not public, and connects to the checked address. The browser still verifies the certificate.
+- With an HTTP proxy, [Chromium leaves name resolution to the proxy](https://chromium.googlesource.com/chromium/src/net/+/HEAD/docs/proxy.md), so there is no second lookup to swap the address.
+- It counts connections, hosts and bytes per render, and closes everything at the limit. The public budgets for hosts and networks apply here too.
+
+### No other route
+
+A flag can be missed and a compromised browser can ignore it. The boundary therefore has to be outside the browser:
+
+| Environment | Boundary |
+|---|---|
+| Container | The browser starts in its own network namespace with only loopback. A small bridge there forwards to the proxy over a Unix socket |
+| systemd host | The same namespace, or a dedicated user whose traffic the firewall limits to the proxy |
+| Neither is possible | Rendering stays off |
+
+Creating the namespace, and Chromium's own sandbox, both need user namespaces. Default container profiles may block them, so the image would come with a seccomp profile to pass to Docker, [as Playwright recommends for untrusted sites](https://github.com/microsoft/playwright/blob/ff0d6971517fd29531f2e34033c12aa9bf650e69/docs/docker/README.md). Adding `SYS_ADMIN` or running with `--no-sandbox` is not an acceptable substitute.
+
+### Browser settings
+
+These are the second layer:
+
+- `chromiumSandbox: true`. Playwright's default is `false`.
+- Proxy bypass list `<-loopback>`. Without it, Chromium sends `localhost`, `127.0.0.0/8` and `169.254.0.0/16` around the proxy.
+- WebRTC limited to proxied traffic, and QUIC off.
+- Service workers blocked, because requests they handle escape Playwright's interception.
+- Downloads, permissions, dialogs and new windows refused.
+- Images, media and fonts not loaded. Extraction needs only their URLs.
+- An unprivileged user, an empty environment, and a temporary profile that is deleted afterwards.
+
+## Threats and controls
+
+| Threat | Control |
+|---|---|
+| The page navigates or redirects to an internal address | Every connection passes the proxy checks. The final URL is checked again before extraction |
+| Scripts, frames, images or `fetch()` call internal services | Same. There is no route around the proxy |
+| DNS answers change between check and use | The proxy resolves once and connects to that address |
+| WebSocket | Uses `CONNECT`, so the same checks and limits apply |
+| WebRTC, QUIC or other UDP | The namespace has no route. Flags also turn them off |
+| Service worker keeps running or hides requests | Registration is blocked and the browser is killed after each page |
+| Download or popup | Refused, and counted against the time limit |
+| Browser exploit | Chromium sandbox, separate user, no secrets in reach, no network except the proxy, and a new process per page |
+| Endless scripts, large memory or many processes | A hard deadline, then the process group is killed. A cgroup limits memory, CPU and process count |
+| The server is used to attack other sites | One render at a time, with limits on connections, hosts and bytes. Only GET and HEAD for plain HTTP. HTTPS methods can't be seen, so the connection limits matter most |
+| Hostile text or markup in the result | Treated like any fetched page. It is parsed again without scripts, and output is escaped |
+
+What remains: a page can send any request to a public HTTPS site through the server's address, within the limits. A static fetch cannot. This is the main reason to keep the hosted service off.
+
+## Interface
+
+- `render=browser` in the feed URL. Any other value is an error, as today. Omitting it never changes an existing feed.
+- The editor gets a choice, and `preview_feed`, `fetch_page`, `evaluate_xpath` and `generate_feed_url` get a `render` field.
+- A server without rendering answers 400 and says that it is not available there. Limits answer 422, a busy renderer 503 and a page that never loads 504.
+- `/health` does not depend on the browser.
+
+## Packaging
+
+- The default image stays small and has no browser.
+- A second image adds Chromium, the seccomp profile and `RENDER=1`. Browser updates mean rebuilding this image often, so whether images are published affects how useful it is.
+- Playwright is Apache-2.0. Confirm the Chromium notices before distributing an image.
+
+## Limits to start from
+
+These are starting points to be adjusted by measurement:
+
+| Limit | Value |
+|---|---|
+| Renders at once | 1 |
+| Whole render | 20 seconds |
+| Quiet time that ends a render | 1 second without requests |
+| Connections / hosts per render | 60 / 20 |
+| Bytes received per render | 10 MiB |
+| HTML passed on | 1 MiB, as for static pages |
+
+Memory is not known yet. The hosted service runs in a 384 MiB cgroup on a 1 GiB host, and one extraction child may already use 128 MiB there. Do not assume that a browser fits.
+
+## Prototype checks
+
+Before the design is accepted, a throwaway prototype has to show all of these on Linux with local test servers:
+
+1. A page whose articles are added by a script yields the same items as its static equivalent.
+2. A listener on loopback, one on a private address and one posing as a metadata service receive **no** connection from: navigation, redirect, frame, image, script, `fetch()`, form, WebSocket, WebRTC, service worker, and a host name that resolves to them.
+3. The same holds with the browser flags removed. This shows that the namespace is the real boundary.
+4. A name that changes its answer between lookups never reaches the second address.
+5. An endless loop, a memory hog and a page that opens many windows are stopped, and `/feed` for a static page keeps answering.
+6. No browser process or profile remains after success, timeout or crash.
+7. Without user namespaces, the server starts, serves static feeds and rejects `render=browser`.
+
+Record peak memory, CPU time and duration for a small page and a large one. Checks 2, 3, 4, 5 and 7 become automated tests if the feature is built.
+
+## Decisions for the maintainer
+
+1. Build it at all? It adds a browser to maintain and a larger attack surface.
+2. Is a separate image acceptable? The recommendation is yes.
+3. Should the hosted service offer it? The recommendation is no, at least until memory is measured and the attack-relay risk is accepted.
