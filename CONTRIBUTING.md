@@ -36,8 +36,10 @@ tests and the build, then builds the local multi-stage image, on both
 amd64 and arm64. Runtime
 uses the non-root node user. Check /health and / before and after restart
 as CI does. Also try the same subscription across restart and record the
-source or fixture used. CI also pipes tests/image.mjs into the container to
-extract RSS from an injected page, but it does not fetch a live page.
+source or fixture used. Before and after the restart, CI also pipes
+tests/image.mjs into the container. It extracts RSS from an injected page,
+compares the item IDs and calls the listening server over HTTP, but it does
+not fetch a live page.
 
 ## Review
 
