@@ -131,7 +131,7 @@ Results are limited to 10 entries by default, 20 at most, and 64 KiB in total. T
 
 ### Limits and deployment
 
-The hosted service reopened on December 29, 2026 and runs carefully on a small server. For now **all users share 8 requests per minute**, and one request is processed at a time. Avoid parallel requests and immediate retries. Cloudflare applies its own rate limits in front of the service.
+The hosted service reopened on December 29, 2026 and runs carefully on a small server. **Each visitor can send 8 requests per minute**, all visitors together 24, and one request is processed at a time. Visitors are told apart by IP address, so people behind the same address share the 8. Avoid parallel requests and immediate retries. Cloudflare applies its own rate limits in front of the service.
 
 The web editor, RSS, REST and MCP were checked briefly on the hosted service. Sustained load and long-running subscriptions have not been verified.
 

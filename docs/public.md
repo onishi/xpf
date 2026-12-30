@@ -16,11 +16,17 @@ DNS and HTTPS egress, blocked local destinations, firewall reapplication
 on service restart, and co-resident service health. Public HTTPS, HTTP-to-HTTPS
 redirect, cache bypass, origin and HTTP method rejection, preview, RSS
 (including a real public feed), MCP discovery and feed URL generation passed.
-A concurrent request returned Busy and succeeded after waiting; the initial
-shared-client budget is deliberately conservative. `TRUST_TUNNEL` remains unset.
+A concurrent request returned Busy and succeeded after waiting.
 
-Long-running reader subscriptions after restarts, sustained load, full edge
-log redaction, and exclusive trusted-proxy attribution remain unverified.
+Since December 30, 2026 the service runs with `TRUST_TUNNEL=1`, so the limit of
+8 requests per minute applies to each client instead of everyone together.
+Before the change, Cloudflare answered 403 to a request that carried its own
+`CF-Connecting-IP`. After it, the ninth request of one client got 429 while
+another client was still served. Local processes on the host are trusted, and the
+total of 24 applies to everyone.
+
+Long-running reader subscriptions after restarts, sustained load and full edge
+log redaction remain unverified.
 Do not submit private data or secrets; edge security systems may retain
 sampled request metadata. The exact host configuration is managed separately.
 
