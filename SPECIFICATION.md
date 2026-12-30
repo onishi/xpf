@@ -223,7 +223,7 @@ Everything that comes from a page is data, including in future adapters.
 
 Follow the [self-hosting limits](docs/self-hosting.md#limits), and the [runbook](docs/public.md) for anonymous public service.
 
-Perl runtime parity, full XPath support, live external fetching in the sandbox, arm64 and sustained public load remain unverified. Fixture success does not establish public deployment safety.
+Perl runtime parity, full XPath support, live external fetching in the sandbox and sustained public load remain unverified. Fixture success does not establish public deployment safety.
 
 ## Roadmap
 
