@@ -409,8 +409,8 @@ test(
 			...roomy,
 			unguarded: true,
 			routeFlags: bypass,
-			extraArgs: ["--share-net"],
-		}).catch(() => undefined);
+			shareNetwork: true,
+		});
 		assert.ok(hits.includes("connection"), "control: TCP");
 		assert.ok(hits.includes("udp"), "control: UDP");
 		const kinds = [

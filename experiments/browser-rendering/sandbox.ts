@@ -33,8 +33,8 @@ export type SandboxOptions = {
 	bwrap?: string;
 	nsenter?: string;
 	seccomp?: Buffer | null;
-	/** Tests use this to weaken one part and show that the check notices. */
-	extraArgs?: string[];
+	/** Leaves out the network namespace. Tests only, to show what it prevents. */
+	shareNetwork?: boolean;
 };
 export const PROXY_PORT = 3128;
 const TMP = 64 * 1024 * 1024;
@@ -230,7 +230,7 @@ export async function startSandbox(options: SandboxOptions): Promise<Sandbox> {
 		if (await exists(path)) binds.push("--ro-bind", path, path);
 	const args = [
 		"--unshare-user",
-		"--unshare-net",
+		...(options.shareNetwork ? [] : ["--unshare-net"]),
 		"--unshare-pid",
 		"--unshare-ipc",
 		"--unshare-uts",
@@ -271,7 +271,6 @@ export async function startSandbox(options: SandboxOptions): Promise<Sandbox> {
 		"/",
 		"--chdir",
 		"/tmp",
-		...(options.extraArgs ?? []),
 		"--info-fd",
 		"5",
 		"--block-fd",
@@ -352,7 +351,11 @@ export async function startSandbox(options: SandboxOptions): Promise<Sandbox> {
 	try {
 		const info = JSON.parse(await first(stdio[5], child, "bubblewrap"));
 		pid = Number(info["child-pid"]);
-		await listen(nsenter, pid, options.proxy);
+		if (options.shareNetwork)
+			await new Promise<void>((ok) =>
+				options.proxy.listen(PROXY_PORT, "127.0.0.1", ok),
+			);
+		else await listen(nsenter, pid, options.proxy);
 		// bubblewrap also continues when fd 6 closes because the server died. It
 		// reads the filter only after that and refuses an empty one, so the
 		// program cannot start without this server.

@@ -30,7 +30,7 @@ const WINDOWS = 5;
 
 export type RenderOptions = Pick<
 	SandboxOptions,
-	"cgroup" | "bwrap" | "nsenter" | "seccomp" | "extraArgs"
+	"cgroup" | "bwrap" | "nsenter" | "seccomp" | "shareNetwork"
 > & {
 	browser: string;
 	network?: Network;

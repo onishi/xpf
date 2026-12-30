@@ -196,6 +196,22 @@ test("a program in the sandbox sees nothing of the host", async (t) => {
 	assert.equal(result.writeRoot.error, "EROFS");
 	assert.equal(result.writeProgram.ok, false);
 	assert.equal(result.fillTmp.error, "ENOSPC");
+
+	// The control: without the network namespace the same probe gets through.
+	const control = await probe(
+		{
+			tcp: [
+				["127.0.0.1", loopback],
+				[external, all],
+			],
+			unix: [abstract],
+		},
+		new RenderProxy(LIMITS, () => undefined),
+		{ shareNetwork: true },
+	);
+	assert.deepEqual(Object.values(control.tcp), ["connected", "connected"]);
+	assert.equal(control.unix[abstract], "connected");
+	assert.equal(hits, 3);
 });
 
 test("nothing keeps running when the server is killed", async () => {
