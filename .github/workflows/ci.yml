@@ -4,7 +4,12 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Images are not published, so check the build on both supported CPUs here.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -26,3 +31,7 @@ jobs:
           check_server
           docker restart xpf
           check_server
+      # The final image has no fetchable fixture host, so inject the page.
+      - run: |
+          docker exec xpf node -p process.arch
+          docker exec -i xpf node --input-type=module - < tests/image.mjs
