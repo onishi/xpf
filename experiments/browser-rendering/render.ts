@@ -38,6 +38,8 @@ export type RenderOptions = Pick<
 	resources?: Partial<Resources>;
 	timeout?: number;
 	quiet?: number;
+	/** Longest wait for quiet, for pages that never stop sending requests. */
+	settle?: number;
 	/** Replaces the flags that point the browser at the proxy. Tests only. */
 	routeFlags?: string[];
 	extraFlags?: string[];
@@ -236,7 +238,8 @@ async function visit(
 	const protocol = new Protocol(sandbox, end);
 	const guarded = !options.unguarded;
 	const inFlight = new Set<string>();
-	let loaded = false;
+	let loaded = 0;
+	let session = "";
 	let last = performance.now();
 	let windows = 0;
 	let main: string | undefined;
@@ -272,7 +275,8 @@ async function visit(
 	};
 
 	protocol.onEvent = ({ method, params = {}, sessionId }) => {
-		const request = `${sessionId}:${params.requestId}`;
+		// A frame in another process finishes in another session.
+		const request = String(params.requestId);
 		switch (method) {
 			case "Target.attachedToTarget": {
 				const info = params.targetInfo as { targetId: string; type: string };
@@ -308,7 +312,7 @@ async function visit(
 				);
 				return;
 			case "Page.domContentEventFired":
-				loaded = true;
+				if (sessionId === session) loaded ||= performance.now();
 				break;
 			case "Network.requestWillBeSent":
 				inFlight.add(request);
@@ -334,14 +338,14 @@ async function visit(
 		targetId: main,
 		flatten: true,
 	});
-	const session = sessionId as string;
+	session = sessionId as string;
 	await protocol.send("Target.setAutoAttach", {
 		autoAttach: true,
 		waitForDebuggerOnStart: true,
 		flatten: true,
 	});
 	await prepare(session, true);
-	loaded = false;
+	loaded = 0;
 	const { errorText } = await protocol.send(
 		"Page.navigate",
 		{ url: url.href },
@@ -349,7 +353,13 @@ async function visit(
 	);
 	if (errorText) throw new Failure(`Fetch failed: ${errorText}`, 502);
 	const quiet = options.quiet ?? 1000;
-	while (!loaded || inFlight.size || performance.now() - last < quiet) {
+	const settle = options.settle ?? 5000;
+	const waiting = () => {
+		if (!loaded) return true;
+		const now = performance.now();
+		return now - loaded < settle && (inFlight.size > 0 || now - last < quiet);
+	};
+	while (waiting()) {
 		if (signal.aborted) throw new Error("Render ended");
 		await new Promise((ok) => setTimeout(ok, 50));
 	}
