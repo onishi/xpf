@@ -8,7 +8,8 @@ Some pages fill in their articles with JavaScript, so the HTML that XPathFeed fe
 
 - Rendering is off by default, needs its own image, and runs only when a feed URL asks for it with `render=browser`.
 - The browser has **no network route except a filtering proxy** in the server. The proxy applies the same address checks as [http.ts](../src/http.ts).
-- The operating system enforces that route. Browser flags and request interception are a second layer, not the boundary.
+- The browser also has its own view of files, processes and sockets, with nothing of the host's in it.
+- The operating system enforces both. Browser flags and request interception are a second layer, not the boundary.
 - The server proves the isolation with a self-test at startup. If the test fails, rendering stays off and static feeds keep working.
 - The browser only produces HTML. The existing extraction child reads it, so rules behave the same in every mode.
 - Recommendation: keep rendering off on the hosted service.
@@ -45,7 +46,8 @@ A small HTTP proxy in the server process, reachable only by the browser:
 - **Plain HTTP requests** go through the same `target()`, `resolve()` and pinned `request()` checks as static fetches.
 - **`CONNECT` for HTTPS** is allowed for port 443 only. The proxy resolves the name once, rejects the request if any answer is not public, and connects to the checked address. The browser still verifies the certificate.
 - With an HTTP proxy, [Chromium leaves name resolution to the proxy](https://chromium.googlesource.com/chromium/src/net/+/HEAD/docs/proxy.md), so there is no second lookup to swap the address.
-- It counts connections, hosts and bytes per render, and closes everything at the limit. The public budgets for hosts and networks apply here too.
+- It also refuses the server's own addresses, including public ones: every address on a local interface, plus configured ones for hosts behind NAT. A public address passes the check in `http.ts`, so the hosted service blocks this in its firewall today. The proxy must not depend on that.
+- It counts connections, hosts and bytes **in both directions** per render, limits the rate, and closes everything at the limit. Inside a `CONNECT` tunnel it can't read the content, but it relays every byte, so it counts and slows them there as well. The public budgets for hosts and networks apply here too.
 
 ### No other route
 
@@ -57,7 +59,22 @@ A flag can be missed and a compromised browser can ignore it. The boundary there
 | systemd host | The same namespace, or a dedicated user whose traffic the firewall limits to the proxy |
 | Neither is possible | Rendering stays off |
 
-Creating the namespace, and Chromium's own sandbox, both need user namespaces. Default container profiles may block them, so the image would come with a seccomp profile to pass to Docker, [as Playwright recommends for untrusted sites](https://github.com/microsoft/playwright/blob/ff0d6971517fd29531f2e34033c12aa9bf650e69/docs/docker/README.md). Adding `SYS_ADMIN` or running with `--no-sandbox` is not an acceptable substitute.
+Creating the namespaces, and Chromium's own sandbox, both need user namespaces. Default container profiles may block them, so the image would come with a seccomp profile to pass to Docker, [as Playwright recommends for untrusted sites](https://github.com/microsoft/playwright/blob/ff0d6971517fd29531f2e34033c12aa9bf650e69/docs/docker/README.md). Adding `SYS_ADMIN` or running with `--no-sandbox` is not an acceptable substitute.
+
+### Files, sockets and processes
+
+A network namespace alone is not enough. It separates network interfaces and abstract Unix sockets, but a Unix socket **with a path** can be opened by anyone who can see the file. Docker, database and system sockets are typical examples. So the browser also gets its own mount, process and IPC namespaces:
+
+| Resource | What the browser sees |
+|---|---|
+| Files | A new root with only the browser, its libraries, fonts and certificates, all read-only, and an empty size-limited temporary directory for the profile |
+| Unix sockets | None from the host. The bridge opens the proxy's socket before the browser starts and passes on the connection, so its path is not visible in the browser's root |
+| Processes | Only its own. `/proc` shows nothing of the server |
+| Shared memory and other IPC | Its own, with a size limit. Docker's `--ipc=host` is not used |
+| Devices | The minimum, such as `null` and `urandom` |
+| Environment and open files | Empty environment. Only the pipes that control the browser are inherited |
+
+If any of these can't be set up, rendering stays off.
 
 ### Browser settings
 
@@ -79,12 +96,14 @@ These are the second layer:
 | Scripts, frames, images or `fetch()` call internal services | Same. There is no route around the proxy |
 | DNS answers change between check and use | The proxy resolves once and connects to that address |
 | WebSocket | Uses `CONNECT`, so the same checks and limits apply |
+| Local files, or a service that listens on a Unix socket | Not visible in the browser's root |
+| The server's own public address | Refused by the proxy, whatever the firewall does |
 | WebRTC, QUIC or other UDP | The namespace has no route. Flags also turn them off |
 | Service worker keeps running or hides requests | Registration is blocked and the browser is killed after each page |
 | Download or popup | Refused, and counted against the time limit |
 | Browser exploit | Chromium sandbox, separate user, no secrets in reach, no network except the proxy, and a new process per page |
 | Endless scripts, large memory or many processes | A hard deadline, then the process group is killed. A cgroup limits memory, CPU and process count |
-| The server is used to attack other sites | One render at a time, with limits on connections, hosts and bytes. Only GET and HEAD for plain HTTP. HTTPS methods can't be seen, so the connection limits matter most |
+| The server is used to attack other sites | One render at a time, with limits on connections, hosts, bytes in both directions and rate. Only GET and HEAD for plain HTTP. HTTPS methods can't be seen, so the connection limits matter most |
 | Hostile text or markup in the result | Treated like any fetched page. It is parsed again without scripts, and output is escaped |
 
 What remains: a page can send any request to a public HTTPS site through the server's address, within the limits. A static fetch cannot. This is the main reason to keep the hosted service off.
@@ -102,37 +121,43 @@ What remains: a page can send any request to a public HTTPS site through the ser
 - A second image adds Chromium, the seccomp profile and `RENDER=1`. Browser updates mean rebuilding this image often, so whether images are published affects how useful it is.
 - Playwright is Apache-2.0. Confirm the Chromium notices before distributing an image.
 
-## Limits to start from
+## Limits
 
-These are starting points to be adjusted by measurement:
+These values are only for the prototype. Set the real ones after measuring peak memory, CPU and time in the intended deployment, with its own memory and CPU limits:
 
-| Limit | Value |
+| Limit | Prototype value |
 |---|---|
 | Renders at once | 1 |
 | Whole render | 20 seconds |
 | Quiet time that ends a render | 1 second without requests |
 | Connections / hosts per render | 60 / 20 |
 | Bytes received per render | 10 MiB |
+| Bytes sent per render, all tunnels together | 256 KiB |
+| Rate per render, each direction | 2 MiB/s received, 64 KiB/s sent |
 | HTML passed on | 1 MiB, as for static pages |
 
 Memory is not known yet. The hosted service runs in a 384 MiB cgroup on a 1 GiB host, and one extraction child may already use 128 MiB there. Do not assume that a browser fits.
 
 ## Prototype checks
 
-Before the design is accepted, a throwaway prototype has to show all of these on Linux with local test servers:
+Before the implementation is approved, a throwaway prototype has to show all of these on Linux with local test servers:
 
 1. A page whose articles are added by a script yields the same items as its static equivalent.
-2. A listener on loopback, one on a private address and one posing as a metadata service receive **no** connection from: navigation, redirect, frame, image, script, `fetch()`, form, WebSocket, WebRTC, service worker, and a host name that resolves to them.
+2. A listener on loopback, one on a private address, one on the host's own public address and one posing as a metadata service receive **no** connection from: navigation, redirect, frame, image, script, `fetch()`, form, WebSocket, WebRTC, service worker, and a host name that resolves to them.
 3. The same holds with the browser flags removed. This shows that the namespace is the real boundary.
-4. A name that changes its answer between lookups never reaches the second address.
-5. An endless loop, a memory hog and a page that opens many windows are stopped, and `/feed` for a static page keeps answering.
-6. No browser process or profile remains after success, timeout or crash.
-7. Without user namespaces, the server starts, serves static feeds and rejects `render=browser`.
+4. From inside the browser's namespaces, a test process can't open a host Unix socket (with a path or abstract), read a server file, see a server process or attach to its shared memory.
+5. A name that changes its answer between lookups never reaches the second address.
+6. A page that uploads or downloads without end over HTTPS is cut off at the byte limit and never exceeds the rate.
+7. An endless loop, a memory hog and a page that opens many windows are stopped, and `/feed` for a static page keeps answering.
+8. No browser process or profile remains after success, timeout or crash.
+9. If the sandbox, any namespace, the seccomp profile or the proxy is missing, the server starts, serves static feeds and rejects `render=browser`. Each one is tested by removing it.
 
-Record peak memory, CPU time and duration for a small page and a large one. Checks 2, 3, 4, 5 and 7 become automated tests if the feature is built.
+Record peak memory, CPU time and duration for a small page and a large one, once without limits and once inside the cgroup of the intended deployment. All checks except the measurements become automated tests if the feature is built.
 
 ## Decisions for the maintainer
 
 1. Build it at all? It adds a browser to maintain and a larger attack surface.
 2. Is a separate image acceptable? The recommendation is yes.
-3. Should the hosted service offer it? The recommendation is no, at least until memory is measured and the attack-relay risk is accepted.
+3. Should the hosted service offer it? The recommendation is no, even after the prototype passes. It fits a separate instance that its owner turns on.
+
+Accepting this document does not approve the implementation. That decision comes after the prototype checks and measurements.
