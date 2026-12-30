@@ -1,6 +1,6 @@
 # Browser rendering: safety design
 
-**Status: proposal. Nothing here is part of the product, and `render` is still rejected.** A [prototype](../experiments/browser-rendering/README.md) passed the checks below, with the [results and limits](#prototype-results) listed there. The maintainer decides whether to build it and whether the hosted service ever offers it.
+**Status: proposal. Nothing here is part of the product, and `render` is still rejected.** A [prototype](../experiments/browser-rendering/README.md) passed the checks below, with the [results and limits](#prototype-results) listed there. On 2026-12-30 the maintainer decided to wait until a feed needs it.
 
 Some pages fill in their articles with JavaScript, so the HTML that XPathFeed fetches has nothing to extract. A browser can read them, but it also runs code chosen by a stranger, inside the server's network. This document describes how to do that without weakening the protections of the static fetcher.
 
@@ -206,8 +206,10 @@ A separate browser container on an internal network might avoid this. It has not
 
 ## Decisions for the maintainer
 
-1. Build it at all? It adds a browser to maintain and a larger attack surface. After the prototype, the recommendation is to **wait until there is a feed that needs it**. The boundary holds on a Linux host, but Docker is the main way to run XPathFeed and has no good answer yet.
+The first is made. The others apply only if a feed needs rendering later.
+
+1. Build it at all? It adds a browser to maintain and a larger attack surface. **Decided on 2026-12-30: wait until there is a feed that needs it.** The boundary holds on a Linux host, but Docker is the main way to run XPathFeed and has no good answer yet.
 2. Is a separate image acceptable? The recommendation is yes, but settle the container question first.
 3. Should the hosted service offer it? The recommendation is no, even after the prototype passes. It fits a separate instance that its owner turns on.
 
-Accepting this document does not approve the implementation. That decision comes after the prototype checks and measurements.
+Accepting this document does not approve the implementation. That decision comes when a feed needs it.
