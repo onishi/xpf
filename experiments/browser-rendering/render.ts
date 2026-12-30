@@ -161,6 +161,7 @@ export async function render(
 		options.network,
 	);
 	let sandbox: Sandbox | undefined;
+	const over = new AbortController();
 	// The whole render counts, the start of the browser included.
 	const timer = setTimeout(
 		() => end(new Failure("Render timeout", 504)),
@@ -195,7 +196,7 @@ export async function render(
 		);
 		await options.onStart?.(running);
 		const page = await Promise.race([
-			visit(running, url, options, (error) => end(error)),
+			visit(running, url, options, (error) => end(error), over.signal),
 			ended,
 		]);
 		// Extraction uses this address as its base, so check it like a fetched one.
@@ -218,6 +219,7 @@ export async function render(
 		throw new Failure(`Render failed: ${(error as Error).message}`, 502);
 	} finally {
 		clearTimeout(timer);
+		over.abort();
 		proxy.close();
 		await sandbox?.stop();
 		busy = false;
@@ -229,6 +231,7 @@ async function visit(
 	url: URL,
 	options: RenderOptions,
 	end: (error: Error) => void,
+	signal: AbortSignal,
 ) {
 	const protocol = new Protocol(sandbox, end);
 	const guarded = !options.unguarded;
@@ -346,8 +349,10 @@ async function visit(
 	);
 	if (errorText) throw new Failure(`Fetch failed: ${errorText}`, 502);
 	const quiet = options.quiet ?? 1000;
-	while (!loaded || inFlight.size || performance.now() - last < quiet)
+	while (!loaded || inFlight.size || performance.now() - last < quiet) {
+		if (signal.aborted) throw new Error("Render ended");
 		await new Promise((ok) => setTimeout(ok, 50));
+	}
 	// Read through the DOM domain, which page scripts cannot replace.
 	const { root } = (await protocol.send(
 		"DOM.getDocument",

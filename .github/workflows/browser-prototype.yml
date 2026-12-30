@@ -66,10 +66,10 @@ jobs:
           EOF
           chmod +x "$RUNNER_TEMP/inside"
       - name: Boundary checks
-        run: '"$RUNNER_TEMP/inside" xpf node --test build/experiment/experiments/browser-rendering/boundary.test.js'
+        run: '"$RUNNER_TEMP/inside" xpf node --test --test-timeout=120000 build/experiment/experiments/browser-rendering/boundary.test.js'
       - name: Browser checks
         if: env.XPF_BROWSER != ''
-        run: '"$RUNNER_TEMP/inside" xpf node --test build/experiment/experiments/browser-rendering/browser.test.js'
+        run: '"$RUNNER_TEMP/inside" xpf node --test --test-timeout=120000 build/experiment/experiments/browser-rendering/browser.test.js'
       - name: Measurements
         if: env.XPF_BROWSER != '' && !cancelled()
         run: |
