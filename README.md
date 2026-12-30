@@ -100,7 +100,7 @@ What happens when a date can't be read or an author is missing depends on the fo
 
 Atom requires both values, so use it for pages where every article has them. XPathFeed never fills in the retrieval time as a date.
 
-Atom, JSON Feed, dates and authors have not been verified on the hosted service yet.
+All three formats, with dates and authors, were checked on the hosted service with a real blog on December 30, 2026. They have not been tried in feed readers yet.
 
 ## Use it from an AI client (MCP)
 
@@ -133,7 +133,7 @@ Results are limited to 10 entries by default, 20 at most, and 64 KiB in total. T
 
 The hosted service reopened on December 29, 2026 and runs carefully on a small server. **Each visitor can send 8 requests per minute**, all visitors together 24, and one request is processed at a time. Visitors are told apart by IP address, so people behind the same address share the 8. Avoid parallel requests and immediate retries. Cloudflare applies its own rate limits in front of the service.
 
-The web editor, RSS, REST and MCP were checked briefly on the hosted service. Sustained load and long-running subscriptions have not been verified.
+The web editor, the three feed formats, REST and MCP were checked briefly on the hosted service. Sustained load and long-running subscriptions have not been verified.
 
 Follow the source site's terms and `robots.txt`, and keep your refresh interval modest. Your reader may load feed images directly from the original site.
 

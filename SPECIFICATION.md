@@ -139,7 +139,7 @@ Valid dates are normalized to UTC milliseconds. The retrieval time is never subs
 - Atom requires at least one item, and a date and author on every entry. The feed's own ID is a SHA-256 `ni` URI of the rules.
 - JSON item previews omit absent or invalid metadata too.
 
-External readers and deployment of these additions remain unverified.
+On December 30, 2026 the hosted service returned the same five entries of a real blog in all three formats, each with a date and an author. External readers remain unverified.
 
 ## Streamable HTTP
 
@@ -233,7 +233,7 @@ Perl runtime parity, full XPath support, live external fetching in the sandbox a
 | 1 | Static pages to RSS, with a preview editor | Done |
 | 2 | MCP over Streamable HTTP | Done |
 | 3 | Visual selection, highlighting and an English/Japanese UI | Done |
-| 4 | Atom, JSON Feed, dates and authors for static pages | Implemented, not verified on the hosted service |
+| 4 | Atom, JSON Feed, dates and authors for static pages | Done, not tried in external readers |
 | 4 | Playwright rendering for dynamic pages | Deferred. See the [safety design](docs/browser-rendering.md) |
 
 Dynamic rendering requires browser isolation, and navigation and subresource controls, before it can be enabled. Image publication is a separate decision.
