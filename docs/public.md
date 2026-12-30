@@ -22,9 +22,8 @@ Since December 30, 2026 the service runs with `TRUST_TUNNEL=1`, so the limit of
 8 requests per minute applies to each client instead of everyone together.
 Before the change, Cloudflare answered 403 to a request that carried its own
 `CF-Connecting-IP`. After it, the ninth request of one client got 429 while
-another client was still served. Other services on the same host can reach the
-socket and are trusted. One of them could avoid the limit per client, but not
-the total of 24.
+another client was still served. Local processes on the host are trusted, and the
+total of 24 applies to everyone.
 
 Long-running reader subscriptions after restarts, sustained load and full edge
 log redaction remain unverified.
