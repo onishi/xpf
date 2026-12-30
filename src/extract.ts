@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { timestamp } from "./date.js";
 import type { Visual } from "./core.js";
 import type { Outline, Row } from "./outline.js";
@@ -5,10 +6,69 @@ import { JSDOM } from "jsdom";
 import sniff from "html-encoding-sniffer";
 import type { Job, Feed, Inspection, Matches } from "./core.js";
 function select(d: Document, rule: string) {
-	if (!/^(\/|id\()/.test(rule))
-		return Array.from<Node>(d.querySelectorAll(rule));
+	if (!/^(\/|id\()/.test(rule)) return legacyCss(d, rule);
 	const r = d.evaluate(rule, d, null, 7, null);
 	return Array.from({ length: r.snapshotLength }, (_, i) => r.snapshotItem(i));
+}
+// The original converted CSS to XPath and accepted a few forms that are not
+// valid CSS. Only rules that the CSS engine rejects are rewritten here.
+function legacyCss(d: Document, rule: string) {
+	try {
+		return Array.from<Node>(d.querySelectorAll(rule));
+	} catch (error) {
+		const marks: [string, string][] = [];
+		const css = rule.replace(
+			/\[\s*([-\w]+)\s*!=\s*("[^"]*"|'[^']*'|[-\w]+)\s*\]|:contains\(\s*("[^"]*"|'[^']*')\s*\)|"[^"]*"|'[^']*'|([.#])(\d[-\w]*)|:selected\b/g,
+			(all, attribute, value, text, kind, name) => {
+				if (attribute) return `[${attribute}]:not([${attribute}=${value}])`;
+				if (kind) return kind === "." ? `[class~="${name}"]` : `[id="${name}"]`;
+				if (all === ":selected") return "[selected]";
+				if (!text) return all;
+				// Unguessable, so it cannot match an attribute in the page.
+				const mark = `data-xpf-${randomUUID()}`;
+				marks.push([mark, text.slice(1, -1)]);
+				return `[${mark}]`;
+			},
+		);
+		if (css === rule) throw error;
+		const all = marks.length ? Array.from(d.querySelectorAll("*")) : [];
+		try {
+			// Like the original, :contains() looks only at an element's own text.
+			for (const [mark, text] of marks)
+				for (const el of all)
+					if (
+						Array.from(el.childNodes).some(
+							(n) => n.nodeType === 3 && n.textContent?.includes(text),
+						)
+					)
+						el.setAttribute(mark, "");
+			return Array.from<Node>(d.querySelectorAll(css));
+		} finally {
+			for (const [mark] of marks)
+				for (const el of all) el.removeAttribute(mark);
+		}
+	}
+}
+// HTML parsers add the tbody that a page omits, but the original kept rows
+// directly under the table. Retry an unmatched list rule without plain tbodies,
+// then put them back so that results still belong to the parsed page. Field rules
+// are not retried: a newly filled field would change the GUIDs of existing feeds.
+function selectList(d: Document, rule: string) {
+	const nodes = select(d, rule);
+	if (nodes.length || !/\btr\b/i.test(rule)) return nodes;
+	const moved = Array.from(d.querySelectorAll("table > tbody"))
+		.filter((body) => !body.attributes.length && body.firstChild)
+		.map((body) => ({ body, children: Array.from(body.childNodes) }));
+	if (!moved.length) return nodes;
+	for (const { body, children } of moved) body.replaceWith(...children);
+	try {
+		return select(d, rule);
+	} finally {
+		for (const { body, children } of moved) {
+			children[0].before(body);
+			body.append(...children);
+		}
+	}
 }
 function fieldText(node: Node | null | undefined) {
 	if (node?.nodeType !== 1) return node?.textContent ?? "";
@@ -67,7 +127,7 @@ function inspect({
 	limit,
 }: Inspection): Matches {
 	const { d, base } = parsePage(page);
-	const nodes = select(d, scope ?? selector);
+	const nodes = selectList(d, scope ?? selector);
 	if (scope && offset >= nodes.length) select(d, selector);
 	let truncated = nodes.length > offset + limit;
 	const values = nodes.slice(offset, offset + limit).map((node) => {
@@ -91,7 +151,7 @@ function inspect({
 }
 export function extract({ page, rules, list }: Job): Feed {
 	const { d, base } = parsePage(page);
-	const nodes = select(d, list);
+	const nodes = selectList(d, list);
 	if (!nodes.length)
 		for (const rule of Object.values(rules)) if (rule) select(d, rule);
 	const items = [];
@@ -126,7 +186,7 @@ export function extract({ page, rules, list }: Job): Feed {
 }
 function visual({ page, list, rules, field, blank }: Visual): Outline {
 	const { d } = parsePage(page);
-	const items = blank ? [] : select(d, list);
+	const items = blank ? [] : selectList(d, list);
 	const hits = new Set<Node>();
 	let total = 0;
 	if (field && rules[field] && !items.length) select(d, rules[field]);

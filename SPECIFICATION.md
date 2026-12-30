@@ -65,7 +65,7 @@ The editor previews with `/api/preview` and copies the equivalent `/feed` URL. B
 
 [extract.ts](src/extract.ts) detects the encoding from bytes and HTTP metadata, with a UTF-8 fallback. jsdom parses the HTML without running scripts or loading subresources.
 
-1. Evaluate the list selector. A leading slash or `id(` selects XPath. Other rules use CSS.
+1. Evaluate the list selector. A leading slash or `id(` selects XPath. Other rules use CSS. Old CSS forms and rows directly under a table [still work](docs.md#comparison-with-the-running-original).
 2. Take the first 100 matches. Each must be an element, and each becomes the root of its own document. Thus `//a` cannot select a sibling article's link.
 3. In each item, take the first node per field in source order and trim its value.
 4. Keep items that have a title or description.

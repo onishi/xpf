@@ -96,7 +96,7 @@ The default mode is meant for a trusted network. Before opening it to the intern
 
 ## Not verified yet
 
-- Full parity with the original Perl version
+- Full parity with the original Perl version, beyond the [cases compared](../docs.md#comparison-with-the-running-original)
 - Sustained public load
 - Fetching external sites directly from the development sandbox
 - arm64
