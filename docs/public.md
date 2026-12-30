@@ -25,6 +25,9 @@ Before the change, Cloudflare answered 403 to a request that carried its own
 another client was still served. Local processes on the host are trusted, and the
 total of 24 applies to everyone.
 
+On the same day, RSS, Atom and JSON Feed of a real blog returned the same five
+entries, each with a date and an author.
+
 Long-running reader subscriptions after restarts, sustained load and full edge
 log redaction remain unverified.
 Do not submit private data or secrets; edge security systems may retain
