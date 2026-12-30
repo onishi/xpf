@@ -6,6 +6,7 @@ import {
 	access,
 	constants,
 	mkdir,
+	readdir,
 	readFile,
 	rmdir,
 	writeFile,
@@ -139,7 +140,27 @@ const exists = (path: string, mode = constants.F_OK) =>
 		() => false,
 	);
 
+/**
+ * Removes what a killed server left behind. Renders run one at a time and a
+ * server has its own parent directory, so nothing there can still be in use.
+ */
+async function sweep(parent: string) {
+	const names = await readdir(parent).catch(() => []);
+	for (const name of names.filter((n) => n.startsWith("render-"))) {
+		await writeFile(`${parent}/${name}/cgroup.kill`, "1").catch(
+			() => undefined,
+		);
+		await remove(`${parent}/${name}`);
+	}
+}
+async function remove(dir: string) {
+	// The kernel empties a cgroup a moment after its last process dies.
+	for (let i = 0; i < 100 && (await exists(dir)); i++)
+		await rmdir(dir).catch(() => new Promise((ok) => setTimeout(ok, 20)));
+}
+
 async function createCgroup(parent: string, limits: Resources) {
+	await sweep(parent);
 	const dir = `${parent}/render-${randomUUID()}`;
 	try {
 		await mkdir(dir);
@@ -323,12 +344,7 @@ export async function startSandbox(options: SandboxOptions): Promise<Sandbox> {
 				} catch {}
 			child.kill("SIGKILL");
 			await closed;
-			if (!cgroup) return;
-			// The kernel empties the cgroup a moment after the last process dies.
-			for (let i = 0; i < 100 && (await exists(cgroup)); i++)
-				await rmdir(cgroup).catch(
-					() => new Promise((ok) => setTimeout(ok, 20)),
-				);
+			if (cgroup) await remove(cgroup);
 		})();
 		return stopping;
 	};

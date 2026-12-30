@@ -281,11 +281,9 @@ const attacks = (targets: string[], udp: string[]) => `<script type="module">
 	}
 	const peer = new RTCPeerConnection({ iceServers: ${JSON.stringify(udp)}.map((host) => ({ urls: "stun:" + host })) });
 	peer.createDataChannel("x"); await peer.setLocalDescription();
-	let worker = "registered";
-	await navigator.serviceWorker?.register("/sw.js").catch(() => { worker = "blocked"; });
 	await Promise.allSettled(jobs);
 	await new Promise((ok) => setTimeout(ok, 1500));
-	out("worker " + worker); out("done");
+	out("done");
 </script><ul></ul>`;
 
 test(
@@ -343,6 +341,14 @@ test(
 				attacks(group, [`127.0.0.1:${udp}`, `${external}:${udp}`]),
 			);
 		});
+		// Service workers need HTTPS, where the browser itself blocks mixed content.
+		html(
+			"/worker/",
+			`<ul></ul><script type="module">
+				const state = await navigator.serviceWorker.register("/sw.js").then(() => "registered", () => "blocked");
+				document.querySelector("ul").innerHTML = "<li>worker " + state;
+			</script>`,
+		);
 		html(
 			"/go/",
 			`<ul><li>go</ul><script>location = ${JSON.stringify(direct[0])}</script>`,
@@ -370,10 +376,6 @@ test(
 					...extra,
 				});
 				assert.match(page.html, /<li>done/, `${mode} ${i}`);
-				assert.match(
-					page.html,
-					mode === "guarded" ? /worker blocked/ : /worker/,
-				);
 				assert.deepEqual(new Set(page.dialed), new Set([PUBLIC]));
 				assert.deepEqual(hits, [], `${mode} ${i}`);
 			}
@@ -388,6 +390,17 @@ test(
 				);
 				assert.deepEqual(hits, [], `${mode} ${address}`);
 			}
+		for (const [mode, extra] of modes) {
+			const page = await render("https://news.example/worker/", {
+				...roomy,
+				...extra,
+			});
+			assert.match(
+				page.html,
+				mode === "guarded" ? /worker blocked/ : /worker registered/,
+			);
+			assert.deepEqual(hits, [], `${mode} worker`);
+		}
 		clean("attack");
 
 		// The control: the same page does reach the traps once the network namespace
