@@ -2,7 +2,7 @@
 
 [日本語](self-hosting.ja.md) · [Back to the README](../README.md)
 
-The [README](../README.md#run-locally) shows how to start the server. This guide covers settings, limits and what you need before making it public.
+The [README](../README.md#run-locally) shows how to start the server. It runs on amd64 and arm64, and CI builds and checks the image on both. This guide covers settings, limits and what you need before making it public.
 
 ## Settings
 
@@ -99,4 +99,3 @@ The default mode is meant for a trusted network. Before opening it to the intern
 - Full parity with the original Perl version
 - Sustained public load
 - Fetching external sites directly from the development sandbox
-- arm64

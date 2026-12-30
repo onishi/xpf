@@ -32,10 +32,12 @@ For editor changes exercise input, preview, copy and reopening the URL.
 
 [CI](.github/workflows/ci.yml) runs on pushes and pull requests with
 read-only contents access. It runs npm ci, type checking, Biome lint,
-tests and the build, then builds the local multi-stage image. Runtime
+tests and the build, then builds the local multi-stage image, on both
+amd64 and arm64. Runtime
 uses the non-root node user. Check /health and / before and after restart
 as CI does. Also try the same subscription across restart and record the
-source or fixture used. CI smoke checks alone do not exercise RSS.
+source or fixture used. CI also pipes tests/image.mjs into the container to
+extract RSS from an injected page, but it does not fetch a live page.
 
 ## Review
 
