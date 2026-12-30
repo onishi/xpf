@@ -67,6 +67,39 @@ jobs:
           exec "$@"
           EOF
           chmod +x "$RUNNER_TEMP/inside"
+      - name: Refuse to run in a container with Docker's defaults
+        if: env.XPF_BROWSER != ''
+        run: |
+          # The host's own files stand in for an image with a browser.
+          cat > "$RUNNER_TEMP/container" <<'EOF'
+          #!/bin/bash
+          # Usage: container SCRIPT [docker options]
+          script=$1; shift
+          docker run --rm -u "$(id -u)" -w "$PWD" -e XPF_BROWSER \
+            -v /usr:/usr:ro -v /opt:/opt:ro -v /etc/fonts:/etc/fonts:ro \
+            -v "$PWD:$PWD:ro" "$@" ubuntu:24.04 \
+            "$(command -v node)" $script
+          EOF
+          chmod +x "$RUNNER_TEMP/container"
+          docker pull -q ubuntu:24.04
+          "$RUNNER_TEMP/container" build/experiment/experiments/browser-rendering/refuses.js
+      - name: Find what a container needs
+        if: env.XPF_BROWSER != ''
+        run: |
+          boundary="--test --test-timeout=60000 build/experiment/experiments/browser-rendering/boundary.test.js"
+          try() {
+            if "$RUNNER_TEMP/container" "$boundary" "${@:2}" > "$RUNNER_TEMP/log" 2>&1
+            then echo "- works: $1"
+            else echo "- fails: $1 ($(grep -m1 -o 'bwrap: .*' "$RUNNER_TEMP/log" | cut -c1-120))"
+            fi | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          s="--security-opt seccomp=unconfined"
+          a="--security-opt apparmor=unconfined"
+          p="--security-opt systempaths=unconfined"
+          try "no seccomp profile" $s
+          try "no seccomp or AppArmor profile" $s $a
+          try "no seccomp or AppArmor profile, unmasked /proc" $s $a $p
+          try "no seccomp profile, unmasked /proc" $s $p
       - name: Boundary checks
         run: '"$RUNNER_TEMP/inside" xpf node --test --test-timeout=120000 build/experiment/experiments/browser-rendering/boundary.test.js'
       - name: Browser checks

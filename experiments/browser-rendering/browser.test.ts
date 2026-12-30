@@ -296,7 +296,10 @@ test(
 			res.end();
 		});
 		trap.on("connection", () => hits.push("connection"));
-		trap.on("upgrade", (_req, socket) => socket.destroy());
+		trap.on("upgrade", (req, socket) => {
+			hits.push(req.url ?? "");
+			socket.destroy();
+		});
 		const port = await listen(trap, "0.0.0.0");
 		const datagrams = dgram.createSocket("udp4");
 		datagrams.on("message", () => hits.push("udp"));
