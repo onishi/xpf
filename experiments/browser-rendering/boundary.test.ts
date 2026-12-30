@@ -78,7 +78,7 @@ async function probe(
 		sandbox.input.end(
 			JSON.stringify({ tcp: [], udp: [], unix: [], files: [], ...ask }),
 		);
-		await new Promise((ok) => sandbox.child.once("close", ok));
+		await sandbox.closed;
 		assert.ok(text, sandbox.stderr());
 		return JSON.parse(text);
 	} finally {
@@ -230,6 +230,25 @@ test("nothing keeps running when the server is killed", async () => {
 			await new Promise((ok) => setTimeout(ok, 20));
 		assert.deepEqual(pids.filter(alive), [], stage);
 	}
+});
+
+test("a program that ends at once is not waited for", async () => {
+	const proxy = new RenderProxy(LIMITS, () => undefined);
+	const sandbox = await startSandbox(
+		sandboxOptions(proxy.server, {
+			program: {
+				path: process.execPath,
+				args: ["-e", "0"],
+				binds: ["/usr/lib", "/usr/lib64"],
+			},
+		}),
+	);
+	// Long enough for the program to be gone before anyone asks.
+	await new Promise((ok) => setTimeout(ok, 500));
+	const late = new Promise((ok) => setTimeout(ok, 2000, "still waiting"));
+	assert.equal(await Promise.race([sandbox.closed, late]), undefined);
+	await sandbox.stop();
+	proxy.close();
 });
 
 test("rendering refuses to start when a part of the boundary is missing", async () => {

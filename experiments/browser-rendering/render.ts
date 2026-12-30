@@ -193,7 +193,7 @@ export async function render(
 			},
 		});
 		const running = sandbox;
-		running.child.once("close", () =>
+		running.closed.then(() =>
 			end(new Failure(`Browser ended: ${running.stderr().trim()}`, 502)),
 		);
 		await options.onStart?.(running);
