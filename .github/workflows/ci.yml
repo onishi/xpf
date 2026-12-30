@@ -28,10 +28,15 @@ jobs:
             curl --retry 10 --retry-all-errors --retry-delay 1 --max-time 3 -fsS http://127.0.0.1:8080/health | grep -x ok
             curl -fsS http://127.0.0.1:8080/ | grep XPathFeed
           }
+          # The final image has no fetchable fixture host, so inject the page.
+          feed_ids() {
+            docker exec -i xpf node --input-type=module - < tests/image.mjs
+          }
+          docker exec xpf node -p process.arch
           check_server
+          before=$(feed_ids)
           docker restart xpf
           check_server
-      # The final image has no fetchable fixture host, so inject the page.
-      - run: |
-          docker exec xpf node -p process.arch
-          docker exec -i xpf node --input-type=module - < tests/image.mjs
+          after=$(feed_ids)
+          printf '%s\n' "$before"
+          [ -n "$before" ] && [ "$before" = "$after" ]
