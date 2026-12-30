@@ -12,6 +12,8 @@ Keep the original Perl repository read-only and preserve copyright and license t
 - Keep [README.md](README.md) in English and [README.ja.md](README.ja.md)
   in Japanese. Update both in the same change, retain reciprocal links and
   compare examples, defaults, setup, limitations and release status.
+  Treat [docs/self-hosting.md](docs/self-hosting.md) and
+  [docs/self-hosting.ja.md](docs/self-hosting.ja.md) as the same kind of pair.
 - Use strict TypeScript, ESM imports with .js paths for local runtime modules,
   tabs and the surrounding Biome style. Explain compatibility or safety
   decisions in comments. Keep dependencies small and review licenses.
