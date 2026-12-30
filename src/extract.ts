@@ -1,10 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { timestamp } from "./date.js";
 import type { Visual } from "./core.js";
 import type { Outline, Row } from "./outline.js";
 import { JSDOM } from "jsdom";
 import sniff from "html-encoding-sniffer";
 import type { Job, Feed, Inspection, Matches } from "./core.js";
-function evaluate(d: Document, rule: string) {
+function select(d: Document, rule: string) {
 	if (!/^(\/|id\()/.test(rule)) return legacyCss(d, rule);
 	const r = d.evaluate(rule, d, null, 7, null);
 	return Array.from({ length: r.snapshotLength }, (_, i) => r.snapshotItem(i));
@@ -23,7 +24,8 @@ function legacyCss(d: Document, rule: string) {
 				if (kind) return kind === "." ? `[class~="${name}"]` : `[id="${name}"]`;
 				if (all === ":selected") return "[selected]";
 				if (!text) return all;
-				const mark = `data-xpf-contains-${marks.length}`;
+				// Unguessable, so it cannot match an attribute in the page.
+				const mark = `data-xpf-${randomUUID()}`;
 				marks.push([mark, text.slice(1, -1)]);
 				return `[${mark}]`;
 			},
@@ -48,10 +50,11 @@ function legacyCss(d: Document, rule: string) {
 	}
 }
 // HTML parsers add the tbody that a page omits, but the original kept rows
-// directly under the table. Retry an unmatched row rule without plain tbodies,
-// then put them back so that results still belong to the parsed page.
-function select(d: Document, rule: string) {
-	const nodes = evaluate(d, rule);
+// directly under the table. Retry an unmatched list rule without plain tbodies,
+// then put them back so that results still belong to the parsed page. Field rules
+// are not retried: a newly filled field would change the GUIDs of existing feeds.
+function selectList(d: Document, rule: string) {
+	const nodes = select(d, rule);
 	if (nodes.length || !/\btr\b/i.test(rule)) return nodes;
 	const moved = Array.from(d.querySelectorAll("table > tbody"))
 		.filter((body) => !body.attributes.length && body.firstChild)
@@ -59,7 +62,7 @@ function select(d: Document, rule: string) {
 	if (!moved.length) return nodes;
 	for (const { body, children } of moved) body.replaceWith(...children);
 	try {
-		return evaluate(d, rule);
+		return select(d, rule);
 	} finally {
 		for (const { body, children } of moved) {
 			children[0].before(body);
@@ -124,7 +127,7 @@ function inspect({
 	limit,
 }: Inspection): Matches {
 	const { d, base } = parsePage(page);
-	const nodes = select(d, scope ?? selector);
+	const nodes = selectList(d, scope ?? selector);
 	if (scope && offset >= nodes.length) select(d, selector);
 	let truncated = nodes.length > offset + limit;
 	const values = nodes.slice(offset, offset + limit).map((node) => {
@@ -148,7 +151,7 @@ function inspect({
 }
 export function extract({ page, rules, list }: Job): Feed {
 	const { d, base } = parsePage(page);
-	const nodes = select(d, list);
+	const nodes = selectList(d, list);
 	if (!nodes.length)
 		for (const rule of Object.values(rules)) if (rule) select(d, rule);
 	const items = [];
@@ -183,7 +186,7 @@ export function extract({ page, rules, list }: Job): Feed {
 }
 function visual({ page, list, rules, field, blank }: Visual): Outline {
 	const { d } = parsePage(page);
-	const items = blank ? [] : select(d, list);
+	const items = blank ? [] : selectList(d, list);
 	const hits = new Set<Node>();
 	let total = 0;
 	if (field && rules[field] && !items.length) select(d, rules[field]);

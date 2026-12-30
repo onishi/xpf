@@ -80,3 +80,43 @@ test("rewritten rules leave the page and its outline intact", async () => {
 		);
 	}
 });
+
+test("the row retry leaves feeds that already had items unchanged", async () => {
+	const html = "<table><tr><td>News</td></tr></table>";
+	const api = app(async (url) => page({ html, type: "text/html" }, url.href));
+	const read = async (rules: Record<string, string>) => {
+		const q = new URLSearchParams({ url: "https://example.org/", ...rules });
+		return (await api.request(`/feed?${q}`)).text();
+	};
+	// The list matches without the retry, so an empty title must stay empty.
+	// Filling it would change the GUID of an item without a link.
+	const feed = await read({
+		xpath_list: "//table",
+		xpath_item_title: "//table/tr/td",
+	});
+	assert.match(feed, /<title><\/title>/);
+	assert.match(
+		feed,
+		/>72403ea2fac2eccaced684506f585dcc3218585193d4690415c476fe72c41261</,
+	);
+});
+
+test("text matching never touches the page's own attributes", () => {
+	const html =
+		'<p data-xpf-contains-0="untouched">wrong</p><p data-xpf-contains-0="real">needle</p>';
+	const q = new URLSearchParams({
+		url: "https://example.org/",
+		xpath_list: 'p:contains("needle")',
+		xpath_item_title: "//p/@data-xpf-contains-0",
+	});
+	const { url, rules, list } = parse(q);
+	const { items } = extract({
+		page: page({ html, type: "text/html" }, url.href),
+		rules,
+		list,
+	});
+	assert.deepEqual(
+		items.map((i) => [i.title, i.description]),
+		[["real", "needle"]],
+	);
+});

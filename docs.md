@@ -27,7 +27,7 @@ Perl CSS translator extensions are unverified. Test these before upgrades.
 On December 30, 2026 the original code at the revision above was run with Perl
 5.38 on 191 small pages and rules, without network access. The modules came from
 Ubuntu 24.04 (HTML::TreeBuilder::XPath 0.14, HTML::Selector::XPath 0.28), so they
-are newer than the original snapshot in places. 161 cases return the same items.
+are newer than the original snapshot in places. 160 cases return the same items.
 [cases.json](tests/legacy/cases.json) keeps every page, rule and original result,
 [legacy.ts](tests/legacy.ts) checks them in CI and
 [original.pl](tests/legacy/original.pl) records them again.
@@ -36,17 +36,18 @@ The comparison found old rules that returned nothing or an error here. These now
 work as before:
 
 - `//table/tr` and `table > tr`. HTML parsers add a `tbody` that the page omits,
-  which the original did not. If a rule that mentions `tr` has no match, it is
-  tried again as if plain `tbody` elements were absent.
+  which the original did not. If a list rule that mentions `tr` has no match,
+  it is tried again as if plain `tbody` elements were absent.
 - CSS forms that the original accepted but CSS does not: `[class!="x"]`,
   `:contains("text")` for an element's own text, `:selected`, and class names and
   IDs that start with a digit, such as `.2col`.
 
-The remaining 30 cases differ on purpose or because the parser follows HTML5:
+The remaining 31 cases differ on purpose or because the parser follows HTML5:
 
 | Difference | Original | XPathFeed now |
 |---|---|---|
 | Elements such as `article`, `main`, `figure` and custom elements | Dropped, so rules found nothing | Matched |
+| A field rule with `table/tr`, when the list rule selects the table | Matched | Empty. Filling it would change the IDs of existing items that have no link |
 | A field rule that selects `text()` | Empty | The text |
 | An invalid field rule | Only that field was empty | The whole feed fails with 422 |
 | `(//li)[1]` and other rules starting with a parenthesis | No items | 422 |
