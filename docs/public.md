@@ -28,8 +28,19 @@ total of 24 applies to everyone.
 On the same day, RSS, Atom and JSON Feed of a real blog returned the same five
 entries, each with a date and an author.
 
-Long-running reader subscriptions after restarts, sustained load and full edge
-log redaction remain unverified.
+An initial controlled, sequential load test on December 31, 2026 used a
+permitted owner-controlled page and returned HTTP 200 for all 200 requests.
+The observed rate was approximately 14.6 requests per minute, with a median
+response time of 1.45 seconds and a maximum of 2.02 seconds. CPU throttling
+occurred, but no test request failed and co-resident services remained active
+at the end of the test. This is a limited cached-page workload, not proof of
+capacity at the full request ceiling, large pages, or concurrent requests.
+Keep the existing ceilings unchanged: there is insufficient evidence to raise
+them. No configuration changes were made.
+
+Normal-traffic status and latency metrics, larger-page and full-ceiling load,
+long-running reader subscriptions after restarts, and full edge log redaction
+remain unverified.
 Do not submit private data or secrets; edge security systems may retain
 sampled request metadata. The exact host configuration is managed separately.
 
