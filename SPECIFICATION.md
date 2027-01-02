@@ -139,7 +139,9 @@ Valid dates are normalized to UTC milliseconds. The retrieval time is never subs
 - Atom requires at least one item, and a date and author on every entry. The feed's own ID is a SHA-256 `ni` URI of the rules.
 - JSON item previews omit absent or invalid metadata too.
 
-On December 30, 2026 the hosted service returned the same five entries of a real blog in all three formats, each with a date and an author. External readers remain unverified.
+On December 30, 2026 the hosted service returned the same five entries of a real blog in all three formats, each with a date and an author. An RSS subscription in the Feeder reader then showed titles, links, dates and authors correctly, and its owner reported no delivery problems over about three days. Across a server restart on January 2, 2027, the URL kept working, the IDs of the two entries seen before did not change in any format, and read entries stayed read.
+
+The feed parser of Miniflux v2.3.7 read all three formats from a local fixture. Atom and JSON Feed have not been viewed in a reader's interface, and subscriptions longer than three days remain unverified.
 
 ## Streamable HTTP
 
@@ -233,7 +235,7 @@ Perl runtime parity, full XPath support, live external fetching in the sandbox a
 | 1 | Static pages to RSS, with a preview editor | Done |
 | 2 | MCP over Streamable HTTP | Done |
 | 3 | Visual selection, highlighting and an English/Japanese UI | Done |
-| 4 | Atom, JSON Feed, dates and authors for static pages | Done, not tried in external readers |
+| 4 | Atom, JSON Feed, dates and authors for static pages | Done. RSS tried in an external reader; Atom and JSON Feed only in a reader's parser |
 | 4 | Playwright rendering for dynamic pages | Deferred. See the [safety design](docs/browser-rendering.md) |
 
 Dynamic rendering requires browser isolation, and navigation and subresource controls, before it can be enabled. Image publication is a separate decision.
