@@ -39,7 +39,7 @@ Keep the existing ceilings unchanged: there is insufficient evidence to raise
 them. No configuration changes were made.
 
 Normal-traffic status and latency metrics, larger-page and full-ceiling load,
-long-running reader subscriptions after restarts, and full edge log redaction
+reader subscriptions longer than about three days, and full edge log redaction
 remain unverified.
 Do not submit private data or secrets; edge security systems may retain
 sampled request metadata. The exact host configuration is managed separately.
